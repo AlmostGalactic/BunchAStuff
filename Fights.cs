@@ -24,10 +24,10 @@ namespace BunchAStuff
     /// out by enough of them. Someone too badly hurt to go on runs for it. Fighters have to be able to stand and
     /// walk, and what the fight does to their body stays (see <see cref="Injuries"/>).
     /// </summary>
-    internal static class Fights
+    internal static partial class Fights
     {
         /// <summary>How close a fighter walks up before stopping to box, in metres (between the hips).</summary>
-        internal const float Reach = 0.85f;
+        internal const float Reach = 0.92f;
 
         /// <summary>Within this distance a fighter has their guard up.</summary>
         private const float GuardRange = 2.5f;
@@ -111,6 +111,14 @@ namespace BunchAStuff
             public float CameRound = -10f, Idle, DownFor;
             // Closest they've got while walking in, and when.
             public float Nearest = float.MaxValue, NearestAt;
+            // The body (see FightBody.cs): head height in the fight frame, their own bounce, and the last hit,
+            // slip and block, for the reactions.
+            public float HeadY = 0.62f;
+            public float Phase;
+            public float HitAt = -10f, HitPower, HitSide;
+            public bool HitHead, HitUp;
+            public float SlipAt = -10f, SlipSide;
+            public float BlockAt = -10f;
         }
 
         private static readonly Dictionary<IntPtr, Fighter> Fighters = new();
@@ -245,6 +253,7 @@ namespace BunchAStuff
                 RightHand = Random.value < 0.5f,
                 Tempo = Random.Range(0.3f, 0.65f),
                 CircleSide = Random.value < 0.5f ? 1f : -1f,
+                Phase = Random.Range(0f, 2f * Mathf.PI),
                 // Not both swinging the moment they meet.
                 NextPunch = Time.time + Random.Range(0.2f, 1.2f),
             };
@@ -434,6 +443,8 @@ namespace BunchAStuff
             }
             if (fighter.Fist != null)
                 UpdatePunch(fighter, target);
+            if (fighter.GuardUp)
+                Animate(fighter, now);
 
             // Breath comes back faster while moving round than while trading.
             fighter.Stamina = Mathf.Min(1f, fighter.Stamina + dt * (fighter.Feet == Footwork.Planted ? 0.06f : 0.16f));
@@ -599,14 +610,18 @@ namespace BunchAStuff
         // The arms go through the game's own hand IK, the same thing that moves a hand to cover a wound: the
         // animated body puts its hand where it's told and the physical arm follows it. Spots are given in a frame
         // that sits on the fighter's hips and faces the other person: x to the right, y up, z towards them.
-        private static readonly Vector3 GuardRight = new(0.15f, 0.5f, 0.3f);
-        private static readonly Vector3 GuardLeft = new(-0.15f, 0.5f, 0.35f);
+        //
+        // A boxer's guard: both fists up by the face, a little apart, elbows down and in, the lead (left) hand a
+        // touch further out. Heights are from the fighter's own head, so it fits whoever is fighting.
+        private static readonly Vector3 GuardRight = new(0.11f, -0.1f, 0.2f);
+        private static readonly Vector3 GuardLeft = new(-0.1f, -0.07f, 0.29f);
 
         // The guard sinks as they tire and as their head takes a beating.
         private static Vector3 Guard(Fighter fighter, bool right)
         {
             var guard = right ? GuardRight : GuardLeft;
-            float sag = (1f - fighter.Stamina) * 0.14f + Mathf.Min(0.1f, Injuries.DamageOf(fighter.Me.GetLimb(HumanoidNodeTagValue.Head)) * 0.03f);
+            guard.y += fighter.HeadY;
+            float sag = (1f - fighter.Stamina) * 0.16f + Mathf.Min(0.1f, Injuries.DamageOf(fighter.Me.GetLimb(HumanoidNodeTagValue.Head)) * 0.03f);
             guard.y -= sag;
             return guard;
         }
@@ -619,6 +634,13 @@ namespace BunchAStuff
             fighter.Frame.position = fighter.Me.GetPosition();
             if (towardsTarget.sqrMagnitude > 1e-4f)
                 fighter.Frame.rotation = Quaternion.LookRotation(towardsTarget.normalized);
+            // Where the head is, steadied, so the guard follows a crouch or a duck without shaking.
+            var head = fighter.Me.GetLimb(HumanoidNodeTagValue.Head);
+            if (head != null)
+            {
+                float y = fighter.Frame.InverseTransformPoint(head.GetPosition()).y;
+                fighter.HeadY = Mathf.Lerp(fighter.HeadY, Mathf.Clamp(y, 0.35f, 0.85f), 0.2f);
+            }
         }
 
         private static HandEffectorPlacer Placer(AbstractCreature creature, bool right)
@@ -640,7 +662,7 @@ namespace BunchAStuff
                 return;
             // Never further than an arm can reach from the shoulder: a hand sent past it locks the arm out straight.
             local.x = Mathf.Clamp(local.x, -0.45f, 0.45f);
-            local.y = Mathf.Clamp(local.y, 0f, 0.62f);
+            local.y = Mathf.Clamp(local.y, 0f, 0.9f);
             local.z = Mathf.Clamp(local.z, 0.05f, 0.85f);
             var placer = Placer(creature, right);
             if (placer == null || frame == null)
@@ -678,6 +700,7 @@ namespace BunchAStuff
                     // The body is already gone.
                 }
             }
+            fighter.Me.ClearBodyPose(0.35f);
             fighter.GuardUp = false;
             fighter.Fist = null;
         }
@@ -796,6 +819,8 @@ namespace BunchAStuff
             Place(me, right, waypoint, fighter.Frame, kind == Punch.Jab ? 9f : 7f, false);
             if (kind is Punch.Hook or Punch.Uppercut or Punch.Cross)
                 Sounds.Play(WhooshSFXType.WeaponAimWhoosh, fist.GetPosition(), 0.25f);
+            if (Fighters.TryGetValue(target.Pointer, out var defender))
+                TrySlip(defender, kind);
         }
 
         private static void UpdatePunch(Fighter fighter, AbstractCreature target)
@@ -897,6 +922,8 @@ namespace BunchAStuff
                 PunchesBlocked++;
                 Bruises.Add(guard, guardContact, guardContact - fistAt, 0.25f);
                 Sounds.Play(ImpactSFXType.RbHit, guardContact, 0.5f);
+                if (defender != null)
+                    defender.BlockAt = Time.time;
                 // Caught it: now it's their turn.
                 if (defender != null && Time.time >= defender.Dazed && defender.Fist == null)
                 {
@@ -945,6 +972,7 @@ namespace BunchAStuff
             }
             if (defender == null)
                 return;
+            React(defender, struck, direction, power, fighter.Kind == Punch.Uppercut);
             // Big shots, and punches that land while they're already tired, rock them for a moment.
             float rocked = power * (struck.GetHumanPart() == HumanoidNodeTagValue.Head ? 1f : 0.5f) * Mathf.Lerp(1.4f, 0.8f, defender.Stamina);
             if (rocked > 0.85f && Random.value < rocked - 0.6f)
