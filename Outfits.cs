@@ -914,10 +914,13 @@ namespace BunchAStuff
         private static void SantaHat(Fit f, char cloth, char fur)
         {
             f.HideBody();
-            int band = f.Down(0.24f);
+            int band = f.Down(0.2f);
+            // The head is a box and a cone is round: the hat covers the head right up to its top like a beanie, and
+            // only narrows into a cone above it, so no corner of the head pokes through.
+            f.V.Box(-1, f.X, band, f.Y, -1, f.Z, cloth);
             f.V.Box(-2, f.X + 1, band, band + 2, -2, f.Z + 1, fur);
             float radius = f.X / 2f + 0.5f;
-            var tip = Cone(f, band + 3, 13, radius, i => new Vector2(i > 6 ? (i - 6) * (i - 6) * 0.22f : 0f, -i * 0.25f), cloth);
+            var tip = Cone(f, f.Y + 1, 12, radius, i => new Vector2(i > 5 ? (i - 5) * (i - 5) * 0.24f : 0f, -i * 0.25f), cloth);
             // Its weight pulls the end over and down.
             f.V.Box(Mathf.RoundToInt(tip.x), Mathf.RoundToInt(tip.x) + 2, (int)tip.y - 3, (int)tip.y, Mathf.RoundToInt(tip.z) - 1, Mathf.RoundToInt(tip.z), cloth);
             f.V.Ball(tip.x + 3f, tip.y - 4f, tip.z, 2.2f, fur);
@@ -928,10 +931,12 @@ namespace BunchAStuff
         private static void ElfHat(Fit f, char cloth, char band, char bell)
         {
             f.HideBody();
-            int b = f.Down(0.22f);
+            int b = f.Down(0.18f);
+            // Over the whole top of the head first (see SantaHat), then the cone above it.
+            f.V.Box(-1, f.X, b, f.Y, -1, f.Z, cloth);
             f.V.Box(-2, f.X + 1, b, b + 1, -2, f.Z + 1, band);
             float radius = f.X / 2f + 0.5f;
-            var tip = Cone(f, b + 2, 17, radius, i => new Vector2(0f, -i * 0.35f - (i > 10 ? (i - 10) * (i - 10) * 0.12f : 0f)), cloth);
+            var tip = Cone(f, f.Y + 1, 15, radius, i => new Vector2(0f, -i * 0.35f - (i > 9 ? (i - 9) * (i - 9) * 0.12f : 0f)), cloth);
             f.V.Ball(tip.x, tip.y + 1.5f, tip.z - 1f, 1.6f, bell);
             f.V.Carve(0, f.X - 1, b, f.Y - 1, 0, f.Z - 1);
         }
