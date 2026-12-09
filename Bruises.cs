@@ -45,16 +45,19 @@ namespace BunchAStuff
         // The colours a bruise goes through as it heals, by how far through its life it is.
         private static readonly (float At, Color Color)[] Colours =
         {
-            (0f, new Color(0.7f, 0.33f, 0.31f)),
-            (0.02f, new Color(0.58f, 0.25f, 0.28f)),
-            (0.08f, new Color(0.47f, 0.21f, 0.29f)),
-            (0.16f, new Color(0.38f, 0.2f, 0.3f)),
-            (0.32f, new Color(0.37f, 0.27f, 0.36f)),
-            (0.45f, new Color(0.43f, 0.35f, 0.35f)),
-            (0.56f, new Color(0.49f, 0.45f, 0.3f)),
-            (0.68f, new Color(0.57f, 0.53f, 0.32f)),
-            (0.82f, new Color(0.7f, 0.6f, 0.38f)),
-            (1f, new Color(0.75f, 0.62f, 0.48f)),
+            // Fresh: red, then darkening to red-purple as the blood under the skin loses its oxygen.
+            (0f, new Color(0.78f, 0.3f, 0.28f)),
+            (0.03f, new Color(0.62f, 0.18f, 0.24f)),
+            (0.09f, new Color(0.45f, 0.13f, 0.28f)),
+            // At its worst: deep purple, going blue.
+            (0.16f, new Color(0.3f, 0.12f, 0.32f)),
+            (0.3f, new Color(0.26f, 0.18f, 0.4f)),
+            (0.42f, new Color(0.32f, 0.3f, 0.42f)),
+            // Healing: green, then olive and yellow, then a faint brown before it's gone.
+            (0.54f, new Color(0.38f, 0.45f, 0.3f)),
+            (0.66f, new Color(0.52f, 0.55f, 0.28f)),
+            (0.8f, new Color(0.72f, 0.64f, 0.3f)),
+            (1f, new Color(0.8f, 0.66f, 0.45f)),
         };
 
         // How far through its life a bruise is at its darkest (the deep purple).
@@ -124,7 +127,8 @@ namespace BunchAStuff
             if (normal.sqrMagnitude < 1e-4f)
                 normal = (point - limb.GetPosition()).normalized;
             normal.Normalize();
-            float radius = Mathf.Lerp(0.1f, 0.2f, force);
+            // About the size of what hit them: a knuckle-sized mark for a light knock, a fist for a hard one.
+            float radius = Mathf.Lerp(0.035f, 0.075f, force);
             var local = on.InverseTransformPoint(point);
             foreach (var old in All)
             {
@@ -133,7 +137,7 @@ namespace BunchAStuff
                 // The same spot again: darker and a little bigger. It doesn't start over as a fresh red mark: it goes
                 // towards its darkest, deep purple, whether it was still fresh or already turning green.
                 old.Depth = Mathf.Min(1.6f, old.Depth + force * 0.45f);
-                old.Radius = Mathf.Min(0.26f, Mathf.Max(old.Radius, radius) * 1.08f);
+                old.Radius = Mathf.Min(0.11f, Mathf.Max(old.Radius, radius) * 1.08f);
                 float darkest = old.Life * Darkest;
                 old.Age = Mathf.MoveTowards(old.Age, darkest, old.Life * (0.05f + force * 0.08f));
                 // Repeated hits pool blood under it: nearly black in the middle.
@@ -144,7 +148,7 @@ namespace BunchAStuff
                 if (deep > old.Deep)
                 {
                     old.Deep = deep;
-                    old.Grows = Mathf.Max(old.Grows, Mathf.Lerp(0.2f, 0.32f, deep));
+                    old.Grows = Mathf.Max(old.Grows, Mathf.Lerp(0.08f, 0.13f, deep));
                     // Takes longer to heal, keeping how far through it is (and so its colour).
                     float life = Mathf.Max(old.Life, seconds > 0f ? seconds : Settings.BruiseSeconds * (1f + deep * 0.8f));
                     old.Age *= life / old.Life;
@@ -175,7 +179,7 @@ namespace BunchAStuff
                 Life = seconds > 0f ? seconds : Settings.BruiseSeconds,
                 Blots = MakeBlots(force),
                 Deep = deep,
-                Grows = deep > 0f ? Mathf.Lerp(0.2f, 0.32f, deep) : 0f,
+                Grows = deep > 0f ? Mathf.Lerp(0.08f, 0.13f, deep) : 0f,
             };
             All.Add(bruise);
             Paint(bruise);
@@ -216,7 +220,7 @@ namespace BunchAStuff
                 bruise.Age += dt;
                 // Blood spreading under the skin: a deep bruise widens over its first minutes.
                 if (bruise.Grows > bruise.Radius)
-                    bruise.Radius = Mathf.MoveTowards(bruise.Radius, bruise.Grows, dt * 0.0015f);
+                    bruise.Radius = Mathf.MoveTowards(bruise.Radius, bruise.Grows, dt * 0.0006f);
                 if (bruise.Age >= bruise.Life)
                 {
                     Erase(bruise);
@@ -308,13 +312,12 @@ namespace BunchAStuff
                     });
                 }
             }
-            Ring(Random.Range(4, 6), 0.45f, 0.75f, 0.22f, 0.36f, 0.6f, 0.2f);
-            Ring(Random.Range(2, 4), 0.2f, 0.4f, 0.4f, 0.55f, 0.8f, 0.09f);
-            Ring(2, 0f, 0.14f, 0.5f, 0.68f, 1f, 0f);
+            // The skin's paint is only a centimetre or so per texel, so small dots come out as lone squares: the
+            // outer blotches are big and faint instead, and blend into a soft, uneven edge.
+            Ring(Random.Range(4, 6), 0.4f, 0.65f, 0.45f, 0.6f, 0.4f, 0.2f);
+            Ring(Random.Range(2, 4), 0.18f, 0.38f, 0.5f, 0.65f, 0.75f, 0.09f);
+            Ring(2, 0f, 0.14f, 0.55f, 0.72f, 1f, 0f);
             int speckled = blots.Count;
-            // Hard knocks leave a scatter of tiny dots round the edge.
-            if (force > 0.5f)
-                Ring(Random.Range(3, 6), 0.7f, 1.05f, 0.3f, 0.45f, 0.7f, -0.05f);
             for (int i = 0; i < blots.Count; i++)
             {
                 var blot = blots[i];
