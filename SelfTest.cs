@@ -32,7 +32,7 @@ namespace BunchAStuff
         private static readonly List<string> Report = new();
         private static readonly List<GameObject> Spawned = new();
         private static int _passed, _failed;
-        private static bool _quit, _started, _clothesOnly, _demo, _duelOnly, _insideOnly, _content, _meleeOnly, _bruiseOnly, _thumb;
+        private static bool _quit, _started, _clothesOnly, _demo, _duelOnly, _insideOnly, _content, _meleeOnly, _bruiseOnly, _thumb, _xmas;
         private static string FlagPath => Path.Combine(MelonEnvironment.UserDataDirectory, "BunchAStuff.selftest");
         private static string LogPath => Path.Combine(MelonEnvironment.UserDataDirectory, "BunchAStuff.selftest.log");
 
@@ -47,6 +47,7 @@ namespace BunchAStuff
             _meleeOnly = flag.IndexOf("melee", StringComparison.OrdinalIgnoreCase) >= 0;
             _bruiseOnly = flag.IndexOf("bruise", StringComparison.OrdinalIgnoreCase) >= 0;
             _thumb = flag.IndexOf("thumb", StringComparison.OrdinalIgnoreCase) >= 0;
+            _xmas = flag.IndexOf("xmas", StringComparison.OrdinalIgnoreCase) >= 0;
             _content = _meleeOnly || flag.IndexOf("content", StringComparison.OrdinalIgnoreCase) >= 0;
             _duelOnly = _insideOnly || flag.IndexOf("duel", StringComparison.OrdinalIgnoreCase) >= 0;
             _demo = _duelOnly || flag.IndexOf("demo", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -118,6 +119,36 @@ namespace BunchAStuff
                     Shot("thumb-" + i);
                     yield return Wait(1.5f);
                 }
+                yield break;
+            }
+            if (_xmas)
+            {
+                // The Christmas outfits up close: from the front, the side and the back.
+                Creatures.DeleteAll();
+                yield return Wait(1f);
+                var across = LocalPlayer.CameraRotation * Vector3.right;
+                var festive = Outfits.FestiveNames;
+                var dressed = new List<AbstractCreature>();
+                for (int i = 0; i < festive.Length; i++)
+                {
+                    AbstractCreature person = null;
+                    foreach (var step in SpawnHuman(LocalPlayer.GetPointInFront(4f) + across * (i - 1.5f) * 1.2f, c => person = c))
+                        yield return step;
+                    Clothes.Dress(person, Outfits.Named(festive[i]));
+                    dressed.Add(person);
+                }
+                for (float end = Now() + 15f; Clothes.Busy && Now() < end;)
+                    yield return null;
+                Check("Every Christmas outfit is made", dressed.Count == festive.Length && !Clothes.Busy, $"{Clothes.Worn} pieces");
+                foreach (string view in new[] { "front", "side", "back" })
+                {
+                    Log("XMAS " + view);
+                    yield return Wait(3f);
+                    foreach (var person in dressed)
+                        person.SetFacing((person.GetFacing() ?? 0f) + 90f);
+                    yield return Wait(2f);
+                }
+                Log("XMAS done");
                 yield break;
             }
             if (_bruiseOnly)

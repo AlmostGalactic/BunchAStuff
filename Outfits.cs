@@ -142,14 +142,26 @@ namespace BunchAStuff
         {
             OfficeWorker, Businessman, Builder, Doctor, PoliceOfficer, Chef, Footballer, Farmer, Prisoner,
         };
-        private static readonly Func<Outfit>[] All = Combine(Everyday, Jobs);
+        // Christmas: on the right-click menu all year, and on some of the spawner's people through December.
+        private static readonly Func<Outfit>[] Festive =
+        {
+            Santa, Elf, ChristmasJumper, Reindeer,
+        };
+        private static readonly Func<Outfit>[] All = Combine(Combine(Everyday, Jobs), Festive);
 
         internal static string[] Names => Array.ConvertAll(All, make => make().Name);
         internal static string[] JobNames => Array.ConvertAll(Jobs, make => make().Name);
         internal static string[] EverydayNames => Array.ConvertAll(Everyday, make => make().Name);
+        internal static string[] FestiveNames => Array.ConvertAll(Festive, make => make().Name);
 
-        /// <summary>A random set of everyday clothes.</summary>
-        internal static Outfit Any() => Everyday[UnityEngine.Random.Range(0, Everyday.Length)]();
+        /// <summary>How often the spawner's people come out in Christmas clothes in December.</summary>
+        private const float FestiveChance = 0.2f;
+
+        /// <summary>A random set of everyday clothes; in December, sometimes a Christmas one.</summary>
+        internal static Outfit Any()
+            => DateTime.Now.Month == 12 && UnityEngine.Random.value < FestiveChance
+                ? Festive[UnityEngine.Random.Range(0, Festive.Length)]()
+                : Everyday[UnityEngine.Random.Range(0, Everyday.Length)]();
 
         private static Func<Outfit>[] Combine(Func<Outfit>[] a, Func<Outfit>[] b)
         {
@@ -511,6 +523,145 @@ namespace BunchAStuff
             .Piece(f => { Leg(f, 't', 0.9f); f.Sides(f.Down(0.9f), f.Y + 2, 'w'); f.Wrap(f.Down(0.9f), f.Down(0.84f), 'T'); }, Shins)
             .Piece(f => Shoe(f, 'o', 'O', 'k'), Feet);
 
+        // ------------------------------------------------------------ Christmas
+
+        // A red suit trimmed with white fur, a wide black belt with a gold buckle, black boots with fur tops, a
+        // floppy red hat with a bobble, and a big white beard.
+        private static Outfit Santa() => New("Santa")
+            .Colour('r', 0xC4161C).Colour('R', 0x8E0E12).Colour('f', 0xF4F2EE).Colour('F', 0xD8D5CF)
+            .Colour('k', 0x141414).Colour('K', 0x2A2A2A).Colour('y', 0xE3B43A)
+            .Piece(f =>
+            {
+                Shirt(f, 'r', 'f', collar: false);
+                // Fur down the front and round the bottom of the coat.
+                f.Raise(f.MidX - 1, f.MidX, -2, f.Y - 1, 'f');
+                f.Wrap(-2, 0, 'f');
+                f.V.Box(-1, f.X, -3, -3, -1, f.Z, 'f');
+                // The belt, with a gold buckle that has a black middle.
+                int b0 = f.Down(0.72f), b1 = f.Down(0.6f);
+                f.Wrap(b0, b1, 'k');
+                f.Raise(f.MidX - 3, f.MidX + 2, b0 - 1, b1 + 1, 'y').Raise(f.MidX - 1, f.MidX, b0 + 1, b1 - 1, 'k');
+            }, Spine)
+            .Piece(f => Sleeve(f, 'r', 1f, 'R'), UpperArms)
+            .Piece(f => { Sleeve(f, 'r', 0.95f, 'R'); f.Wrap(f.Down(0.95f), f.Down(0.8f), 'f'); }, Forearms)
+            .Piece(f => Trousers(f, 'r', 'R', 'R'), Pelvis)
+            .Piece(f => Leg(f, 'r', 1f), Thighs)
+            .Piece(f =>
+            {
+                // Boots up to the middle of the shin, with fur round the top.
+                Leg(f, 'r', 1f);
+                f.Wrap(-2, f.Down(0.5f), 'k').Wrap(f.Down(0.56f), f.Down(0.46f), 'f');
+            }, Shins)
+            .Piece(f => Shoe(f, 'k', 'K', 'k', boot: true), Feet)
+            .WithHat(f => { SantaHat(f, 'r', 'f'); Beard(f, 'f', 'F'); });
+
+        // A green tunic with a pointed hem and a red belt, red-and-white striped stockings, curly-toed shoes with
+        // bells, and a tall pointed hat with a bell on the end.
+        private static Outfit Elf() => New("Elf")
+            .Colour('g', 0x1E8A3C).Colour('G', 0x14612A).Colour('r', 0xC4161C).Colour('w', 0xF2F0EC)
+            .Colour('y', 0xE3B43A).Colour('Y', 0xB8892A)
+            .Piece(f =>
+            {
+                Shirt(f, 'g', 'r', collar: false);
+                // Points hanging below the hem, all the way round.
+                f.Wrap(-5, -3, 'g');
+                foreach (var (x, y, z) in new List<(int, int, int)>(f.V.Cells))
+                {
+                    if (y > -4 || y < -5 || (x >= 0 && x < f.X && z >= 0 && z < f.Z))
+                        continue;
+                    int round = x <= -1 || x >= f.X ? z + (x <= -1 ? 100 : 200) : x + (z < 0 ? 300 : 0);
+                    int place = (round + 60) % 4;
+                    if (place >= 2 || (y == -5 && place == 1))
+                        f.V.Clear(x, y, z);
+                }
+                int b0 = f.Down(0.75f), b1 = f.Down(0.66f);
+                f.Wrap(b0, b1, 'r');
+                f.Raise(f.MidX - 2, f.MidX + 1, b0 - 1, b1 + 1, 'y').Raise(f.MidX - 1, f.MidX, b0, b1, 'r');
+                f.Raise(f.MidX, f.MidX, f.Down(0.25f), f.Down(0.25f), 'y').Raise(f.MidX, f.MidX, f.Down(0.45f), f.Down(0.45f), 'y');
+            }, Spine)
+            .Piece(f => Sleeve(f, 'g', 1f, 'G'), UpperArms)
+            .Piece(f => { Sleeve(f, 'g', 0.9f, 'G'); f.Wrap(f.Down(0.9f), f.Down(0.82f), 'r'); }, Forearms)
+            // The tunic carries on over the hips.
+            .Piece(f => Trousers(f, 'g', 'g', 'g'), Pelvis)
+            .Piece(f => { Leg(f, 'w', 1f); f.Bands(-2, f.Y + 3, 4, 2, 'r'); }, Thighs)
+            .Piece(f => { Leg(f, 'w', 1f); f.Bands(-2, f.Y + 3, 4, 2, 'r'); }, Shins)
+            .Piece(f =>
+            {
+                Shoe(f, 'g', 'G', 'y');
+                // The toe runs on past the foot and curls up, with a bell on the curl.
+                f.V.Box(f.MidX - 1, f.MidX, -1, 1, f.Z + 1, f.Z + 3, 'g');
+                f.V.Box(f.MidX - 1, f.MidX, 2, 3, f.Z + 3, f.Z + 4, 'g');
+                f.V.Box(f.MidX - 1, f.MidX, 4, 5, f.Z + 4, f.Z + 4, 'y');
+            }, Feet)
+            .WithHat(f => ElfHat(f, 'g', 'r', 'y'));
+
+        // A red Christmas jumper with a white band of green trees across the chest and snowflakes all over, jeans and
+        // brown boots.
+        private static Outfit ChristmasJumper() => New("Christmas Jumper")
+            .Colour('r', 0xB3141C).Colour('R', 0x7E0D13).Colour('w', 0xF2F0EC).Colour('t', 0x1E7A36).Colour('b', 0x6A4428)
+            .Colour('d', 0x34508A).Colour('D', 0x263C68).Colour('k', 0x2A1C12).Colour('m', 0xB0B0B4).Colour('o', 0x6A4428).Colour('O', 0x3E2816)
+            .Piece(f =>
+            {
+                Shirt(f, 'r', 'R', collar: false);
+                f.Wrap(-2, 0, 'R');
+                Snowflakes(f, 'r', 'w');
+                // The band, with a row of little trees on it.
+                int a = f.Down(0.48f), top = f.Down(0.24f);
+                f.Bands(a, top, 99, top - a + 1, 'w');
+                foreach (var (x, y, z) in new List<(int, int, int)>(f.V.Cells))
+                {
+                    if (y < a || y > top || f.V.At(x, y, z) != 'w')
+                        continue;
+                    int across = x <= -1 || x >= f.X ? z : x;
+                    int cx = (across + 60) % 8 - 3, row = y - a;
+                    if (row == 0 && (cx == 0 || cx == 1))
+                        f.V.Paint(x, x, y, y, z, z, 'b');
+                    else if (row >= 1 && row <= 5 && Math.Abs(cx - 0.5f) <= (5 - row) * 0.7f + 0.5f)
+                        f.V.Paint(x, x, y, y, z, z, 't');
+                }
+            }, Spine)
+            .Piece(f => { Sleeve(f, 'r', 1f, 'R'); Snowflakes(f, 'r', 'w'); }, UpperArms)
+            .Piece(f => { Sleeve(f, 'r', 0.93f, 'R'); Snowflakes(f, 'r', 'w'); f.Wrap(f.Down(0.93f), f.Down(0.85f), 'w'); }, Forearms)
+            .Piece(f => { Trousers(f, 'd', 'k', 'm'); PocketsLow(f, 'D'); }, Pelvis)
+            .Piece(f => Leg(f, 'd', 1f), Thighs)
+            .Piece(f => Leg(f, 'd', 0.9f), Shins)
+            .Piece(f => Shoe(f, 'o', 'O', 'O', boot: true), Feet);
+
+        // A brown furry onesie with a pale belly, and antlers and a shiny red nose.
+        private static Outfit Reindeer() => New("Reindeer")
+            .Colour('b', 0x7A5232).Colour('B', 0x5A3A22).Colour('c', 0xE2CDA8).Colour('a', 0x8C6A44).Colour('A', 0x6E5034)
+            .Colour('n', 0xE0141C).Colour('h', 0x3A2616)
+            .Piece(f =>
+            {
+                Shirt(f, 'b', 'B', collar: false);
+                int half = Mathf.RoundToInt(f.X * 0.28f);
+                f.Front(f.MidX - half, f.MidX + half - 1, -2, f.Down(0.25f), 'c');
+                // A little tail at the back.
+                f.V.Box(f.MidX - 1, f.MidX, 0, 2, -3, -3, 'c');
+            }, Spine)
+            .Piece(f => Sleeve(f, 'b', 1f, 'B'), UpperArms)
+            .Piece(f => { Sleeve(f, 'b', 1f, 'B'); f.Wrap(-2, f.Down(0.88f), 'h'); }, Forearms)
+            .Piece(f => Trousers(f, 'b', 'b', 'b'), Pelvis)
+            .Piece(f => Leg(f, 'b', 1f), Thighs)
+            .Piece(f => Leg(f, 'b', 1f), Shins)
+            .Piece(f => Shoe(f, 'h', 'h', 'h', boot: true), Feet)
+            .WithHat(f => { Antlers(f, 'a', 'A'); RedNose(f, 'n'); });
+
+        // Small white snowflakes (a cross with a dot in the middle) spaced over the cloth of one colour.
+        private static void Snowflakes(Fit f, char on, char flake)
+        {
+            foreach (var (x, y, z) in new List<(int, int, int)>(f.V.Cells))
+            {
+                if (f.V.At(x, y, z) != on)
+                    continue;
+                int u = x <= -1 || x >= f.X ? z + (x <= -1 ? 100 : 200) : x + (z < 0 ? 300 : 0);
+                int row = Mathf.FloorToInt((y + 60) / 8f);
+                int cu = (u + 60 + (row % 2) * 4) % 8, cv = (y + 60) % 8;
+                if ((cu == 3 && Math.Abs(cv - 3) <= 1) || (cv == 3 && Math.Abs(cu - 3) <= 1))
+                    f.V.Paint(x, x, y, y, z, z, flake);
+            }
+        }
+
         // ------------------------------------------------------------ garments
 
         // The body of a shirt or jacket: all round, over the shoulders with a hole for the neck, and a collar.
@@ -736,6 +887,95 @@ namespace BunchAStuff
                     f.V.Set(x, brim, z, straw);
             }
             f.V.Carve(0, f.X - 1, brim, f.Y - 1, 0, f.Z - 1);
+        }
+
+        // A cone of cloth over a band, stacked a layer at a time: each layer a little narrower, and moved by
+        // `drift(level)` (x, z) so the cone leans or flops over. Returns the tip.
+        private static Vector3 Cone(Fit f, int bottom, int height, float radius, Func<int, Vector2> drift, char cloth)
+        {
+            float cx = (f.X - 1) / 2f, cz = (f.Z - 1) / 2f;
+            Vector2 at = Vector2.zero;
+            for (int i = 0; i < height; i++)
+            {
+                at = drift(i);
+                float r = Mathf.Lerp(radius, 0.8f, i / (float)(height - 1));
+                for (int x = Mathf.FloorToInt(cx + at.x - r - 1); x <= Mathf.CeilToInt(cx + at.x + r + 1); x++)
+                for (int z = Mathf.FloorToInt(cz + at.y - r - 1); z <= Mathf.CeilToInt(cz + at.y + r + 1); z++)
+                {
+                    float dx = x - cx - at.x, dz = z - cz - at.y;
+                    if (dx * dx + dz * dz <= r * r + 0.3f)
+                        f.V.Set(x, bottom + i, z, cloth);
+                }
+            }
+            return new Vector3(cx + at.x, bottom + height - 1, cz + at.y);
+        }
+
+        // Red, floppy, with a thick white fur band and a white bobble on the end, hanging off to one side.
+        private static void SantaHat(Fit f, char cloth, char fur)
+        {
+            f.HideBody();
+            int band = f.Down(0.24f);
+            f.V.Box(-2, f.X + 1, band, band + 2, -2, f.Z + 1, fur);
+            float radius = f.X / 2f + 0.5f;
+            var tip = Cone(f, band + 3, 13, radius, i => new Vector2(i > 6 ? (i - 6) * (i - 6) * 0.22f : 0f, -i * 0.25f), cloth);
+            // Its weight pulls the end over and down.
+            f.V.Box(Mathf.RoundToInt(tip.x), Mathf.RoundToInt(tip.x) + 2, (int)tip.y - 3, (int)tip.y, Mathf.RoundToInt(tip.z) - 1, Mathf.RoundToInt(tip.z), cloth);
+            f.V.Ball(tip.x + 3f, tip.y - 4f, tip.z, 2.2f, fur);
+            f.V.Carve(0, f.X - 1, band, f.Y - 1, 0, f.Z - 1);
+        }
+
+        // Tall, green, leaning back, with a red band and a bell on the tip.
+        private static void ElfHat(Fit f, char cloth, char band, char bell)
+        {
+            f.HideBody();
+            int b = f.Down(0.22f);
+            f.V.Box(-2, f.X + 1, b, b + 1, -2, f.Z + 1, band);
+            float radius = f.X / 2f + 0.5f;
+            var tip = Cone(f, b + 2, 17, radius, i => new Vector2(0f, -i * 0.35f - (i > 10 ? (i - 10) * (i - 10) * 0.12f : 0f)), cloth);
+            f.V.Ball(tip.x, tip.y + 1.5f, tip.z - 1f, 1.6f, bell);
+            f.V.Carve(0, f.X - 1, b, f.Y - 1, 0, f.Z - 1);
+        }
+
+        // A big white beard over the lower face and jaw, with a moustache under the nose. It leaves the eyes clear.
+        private static void Beard(Fit f, char hair, char shade)
+        {
+            int chin = -3, mouth = f.Down(0.62f), moustache = f.Down(0.58f);
+            int back = Mathf.RoundToInt(f.Z * 0.45f);
+            // Over the front, round the jaw on both sides, and hanging below the chin.
+            f.V.Box(-1, f.X, chin, mouth, f.Z, f.Z + 1, hair);
+            f.V.Box(-1, -1, chin + 2, mouth, back, f.Z - 1, hair).Box(f.X, f.X, chin + 2, mouth, back, f.Z - 1, hair);
+            f.V.Box(1, f.X - 2, chin - 2, chin - 1, f.Z - 2, f.Z, hair);
+            // The mouth, a dark line in the middle, and the moustache above it.
+            f.V.Paint(f.MidX - 2, f.MidX + 1, mouth - 2, mouth - 2, f.Z + 1, f.Z + 1, shade);
+            f.V.Box(f.MidX - 4, f.MidX + 3, moustache, moustache, f.Z + 1, f.Z + 2, hair);
+            for (int y = chin; y <= mouth; y += 3)
+                f.V.Paint(-1, f.X, y, y, f.Z + 1, f.Z + 1, shade);
+        }
+
+        // Two branching antlers on a band over the top of the head.
+        private static void Antlers(Fit f, char horn, char shade)
+        {
+            f.HideBody();
+            int top = f.Y;
+            f.V.Box(-1, f.X, top, top, f.Z / 2 - 1, f.Z / 2, shade);
+            f.V.Box(-1, -1, f.Down(0.25f), top, f.Z / 2 - 1, f.Z / 2, shade).Box(f.X, f.X, f.Down(0.25f), top, f.Z / 2 - 1, f.Z / 2, shade);
+            foreach (int side in new[] { -1, 1 })
+            {
+                int x = side < 0 ? 1 : f.X - 3, z = f.Z / 2 - 1;
+                int outward = side * 3;
+                // The main beam up and out, then two points off it, and one forward.
+                f.V.Rod(x, top + 1, z, x + outward, top + 7, z - 1, horn, 2);
+                f.V.Rod(x + outward, top + 7, z - 1, x + outward + side * 2, top + 10, z - 1, horn, 2);
+                f.V.Rod(x + outward / 2, top + 4, z, x + outward / 2 - side, top + 7, z + 2, horn, 2);
+                f.V.Rod(x + outward, top + 7, z - 1, x + outward - side, top + 10, z - 2, shade, 2);
+            }
+        }
+
+        // A round, shiny red nose in the middle of the face.
+        private static void RedNose(Fit f, char nose)
+        {
+            int y = f.Down(0.55f);
+            f.V.Box(f.MidX - 2, f.MidX + 1, y - 1, y + 1, f.Z, f.Z + 2, nose);
         }
 
         private static void Cap(Fit f, char cloth, char peak)

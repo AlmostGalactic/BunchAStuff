@@ -193,6 +193,12 @@ namespace BunchAStuff
                 string outfit = name;
                 everyday.AddCreatureAction(outfit, c => Dress(c, Outfits.Named(outfit)));
             }
+            var christmas = menu.AddGroup("Christmas clothes");
+            foreach (var name in Outfits.FestiveNames)
+            {
+                string outfit = name;
+                christmas.AddCreatureAction(outfit, c => Dress(c, Outfits.Named(outfit)));
+            }
             menu.AddCreatureAction("Take them off", Strip, c => Pieces.Any(p => p.Limb != null && p.Limb.Exists() && p.Limb.GetCreature()?.Pointer == c.Pointer));
         }
 
