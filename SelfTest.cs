@@ -230,8 +230,27 @@ namespace BunchAStuff
                 var parked = Cars.State(car);
                 Check("The car stands on its wheels", parked.Grounded == 4 && Mathf.Abs(parked.Height) < 0.1f,
                     $"{parked.Grounded}/4 wheels down, body origin {parked.Height:0.00} m above the ground");
-                Log("CAR parked");
-                yield return Wait(2.5f);
+                Shot("car-parked");
+                yield return Wait(1f);
+                // Right-clicking it opens its menu (Drive, and the tailgate on the truck: seen in the screenshot).
+                if (LocalPlayer.Raycast(out var aim, 30f))
+                    Log($"The cursor is on {aim.collider.name} at {aim.distance:0.0} m");
+                var handler = car.GetComponent<Il2CppPlayer.ContextMenu.ContextMenuActionsHandler>();
+                Log(handler == null ? "The car has no menu handler"
+                    : $"Menu handler: initialized {handler.Initialized}, {handler.m_actions?.Count} actions, available {handler.HasAvailableActions}");
+                FruktLog.Msg("[SelfTest] RCLICK car-menu");
+                yield return Wait(1f);
+                Shot("car-menu");
+                yield return Wait(0.5f);
+                Check("Right-clicking the car opens its menu", ContextMenus.IsOpen);
+                ContextMenus.Close();
+                if (_truck)
+                {
+                    Cars.ToggleTailgate(car);
+                    yield return Wait(1.5f);
+                    Shot("car-tailgate");
+                    yield return Wait(1f);
+                }
                 car.transform.rotation = Quaternion.LookRotation(ahead);
                 car.GetComponent<Rigidbody>().position = spot + Vector3.up * 0.3f;
                 AbstractCreature person = null;
@@ -241,14 +260,12 @@ namespace BunchAStuff
                 Cars.GetIn(car);
                 Cars.TestThrottle = 1f;
                 yield return Wait(1.5f);
-                Log("CAR driving");
+                Shot("car-driving");
                 yield return Wait(2.5f);
                 var driving = Cars.State(car);
                 Check("The car drives", driving.Speed > 8f && driving.Grounded >= 3, $"{driving.Speed * 3.6f:0} km/h, {driving.Grounded}/4 wheels down");
-                Log("CAR hit");
                 yield return Wait(2f);
                 Cars.TestThrottle = float.NaN;
-                Log("CAR done");
                 yield break;
             }
             if (_xmas)

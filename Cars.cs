@@ -42,13 +42,16 @@ namespace BunchAStuff
             // right, rear left, rear right.
             internal Vector3[] Axles;
             internal (Vector3 Centre, Vector3 Size)[] Boxes;  // the body's collision shape, kept clear of the ground
+            internal string Tailgate;                          // a tailgate model that opens, or null
+            internal Vector3 Hinge;                            // its bottom rear edge, in the vehicle's space
+            internal (Vector3 Centre, Vector3 Size) GateBox;   // its collision box, from the hinge
             internal ModProp Prop;
         }
 
         private static readonly Kind Hatchback = new()
         {
             Name = "Car", Body = "car", Wheel = "wheel",
-            Description = "A red hatchback. Look at it and press F to get in. W/S drive, A/D steer, Space handbrake, R flips it back over, F gets out.",
+            Description = "A red hatchback. Right-click it and pick Drive, or look at it and press F. W/S drive, A/D steer, Space handbrake, R flips it back over, F gets out.",
             Cards = new[] { ("Weight", "1300 kg"), ("Top speed", "160 km/h") },
             Mass = 1300f, WheelRadius = 0.335f, DriveForce = 12500f, TopSpeed = 45f, CameraDistance = 4.6f, CameraHeight = 1.9f,
             CentreOfMass = new Vector3(0f, 0.45f, 0.05f), HalfSize = new Vector3(1f, 0.75f, 2.2f),
@@ -63,7 +66,7 @@ namespace BunchAStuff
         private static readonly Kind Pickup = new()
         {
             Name = "Pickup Truck", Body = "truck", Wheel = "truck_wheel",
-            Description = "A crew-cab pickup with an open bed: throw someone in the back. Look at it and press F to get in. W/S drive, A/D steer, Space handbrake, R flips it back over, F gets out.",
+            Description = "A crew-cab pickup with an open bed: throw someone in the back. Right-click it to drive or open the tailgate, or look at it and press F. W/S drive, A/D steer, Space handbrake, R flips it back over, F gets out.",
             Cards = new[] { ("Weight", "2300 kg"), ("Top speed", "150 km/h") },
             Mass = 2300f, WheelRadius = 0.42f, DriveForce = 19000f, TopSpeed = 42f, CameraDistance = 5.8f, CameraHeight = 2.5f,
             CentreOfMass = new Vector3(0f, 0.7f, 0.3f), HalfSize = new Vector3(1.05f, 0.95f, 2.7f),
@@ -75,8 +78,10 @@ namespace BunchAStuff
                 (new Vector3(0f, 0.5f, -1.66f), new Vector3(2f, 0.36f, 1.96f)),     // bed floor
                 (new Vector3(-0.95f, 0.92f, -1.66f), new Vector3(0.1f, 0.48f, 1.96f)), // bed sides
                 (new Vector3(0.95f, 0.92f, -1.66f), new Vector3(0.1f, 0.48f, 1.96f)),
-                (new Vector3(0f, 0.92f, -2.6f), new Vector3(2f, 0.48f, 0.1f)),      // tailgate
             },
+            // Voxel (y 13.5, z 1 - 67 - 0.5) at 4 cm: the tailgate's bottom rear edge.
+            Tailgate = "truck_tailgate", Hinge = new Vector3(0f, 0.54f, -2.66f),
+            GateBox = (new Vector3(0f, 0.32f, 0.04f), new Vector3(1.72f, 0.64f, 0.08f)),
         };
 
         private static readonly Kind[] Kinds = { Hatchback, Pickup };
@@ -110,6 +115,9 @@ namespace BunchAStuff
             internal readonly float[] Spin = new float[4];
             internal readonly bool[] Grounded = new bool[4];
             internal readonly Dictionary<IntPtr, float> LastHurt = new();
+            internal Transform Gate;                           // the tailgate's hinge, for vehicles with one
+            internal bool GateOpen;
+            internal float GateAngle;
             internal int GroundedCount => Grounded.Count(g => g);
         }
 
@@ -136,13 +144,18 @@ namespace BunchAStuff
         internal static GameObject Place(Vector3 position, Quaternion rotation, bool truck = false)
             => (truck ? Pickup : Hatchback).Prop.Place(position, rotation);
 
+        internal static void ToggleTailgate(GameObject copy)
+        {
+            var car = Find(copy);
+            if (car?.Gate != null)
+                car.GateOpen = !car.GateOpen;
+        }
+
         internal static void GetIn(GameObject copy)
         {
-            var car = All.Find(c => c.Root.Pointer == copy.Pointer);
-            if (car == null)
-                return;
-            _driving = car;
-            IgnorePlayer(car, true);
+            var car = Find(copy);
+            if (car != null)
+                Enter(car);
         }
 
         internal static (float Speed, int Grounded, float Height) State(GameObject copy)
@@ -171,6 +184,12 @@ namespace BunchAStuff
                 prop.OnPlaced(copy => Track(copy, kind));
                 kind.Prop = prop;
             }
+            // Right-click menu on a placed vehicle.
+            ContextMenus.AddAction(ContextMenuTarget.Prop, "Drive", context => GetIn(context.GameObject),
+                context => Find(context.GameObject) != null && _driving?.Root.Pointer != context.GameObject.Pointer);
+            ContextMenus.AddAction(ContextMenuTarget.Prop, context => Find(context.GameObject)?.GateOpen == true ? "Close tailgate" : "Open tailgate",
+                context => { var car = Find(context.GameObject); if (car != null) car.GateOpen = !car.GateOpen; },
+                context => Find(context.GameObject)?.Gate != null);
             PatchMovement();
         }
 
@@ -189,6 +208,7 @@ namespace BunchAStuff
             body.maxAngularVelocity = 10f;
             for (int i = 0; i < 4; i++)
                 car.Models[i] = copy.transform.Find("Wheel " + i);
+            car.Gate = copy.transform.Find("Tailgate");
             car.Colliders = copy.GetComponentsInChildren<Collider>().ToArray();
             All.Add(car);
             FruktLog.Debug($"{kind.Name} placed at {copy.transform.position}");
@@ -241,7 +261,10 @@ namespace BunchAStuff
             }
 
             foreach (var car in All)
+            {
                 PlaceWheelModels(car);
+                SwingTailgate(car);
+            }
         }
 
         /// <summary>
@@ -443,6 +466,18 @@ namespace BunchAStuff
             }
         }
 
+        // The tailgate folds down backwards about its bottom edge until it lies flat, level with the bed floor.
+        private static void SwingTailgate(Car car)
+        {
+            if (car.Gate == null)
+                return;
+            float target = car.GateOpen ? -90f : 0f;
+            if (Mathf.Approximately(car.GateAngle, target))
+                return;
+            car.GateAngle = Mathf.MoveTowards(car.GateAngle, target, 220f * Time.deltaTime);
+            car.Gate.localRotation = Quaternion.Euler(car.GateAngle, 0f, 0f);
+        }
+
         private static void Flip(Car car)
         {
             var t = car.Root.transform;
@@ -537,11 +572,23 @@ namespace BunchAStuff
                 Notifications.Show("Get closer to a car, or look at it, to get in.", 2f);
                 return;
             }
-            _driving = pick;
-            IgnorePlayer(pick, true);
-            FruktLog.Debug("Car: got in");
+            Enter(pick);
+        }
+
+        private static void Enter(Car car)
+        {
+            if (_driving == car)
+                return;
+            if (_driving != null)
+                GetOut();
+            _driving = car;
+            IgnorePlayer(car, true);
+            FruktLog.Debug($"{car.Kind.Name}: got in");
             Notifications.Show("W/S drive · A/D steer · Space handbrake · R flip · F get out", 4f);
         }
+
+        private static Car Find(GameObject copy)
+            => copy == null ? null : All.Find(c => c.Root.Exists() && c.Root.Pointer == copy.Pointer);
 
         private static void GetOut()
         {
@@ -640,6 +687,20 @@ namespace BunchAStuff
 
             foreach (var (centre, size) in kind.Boxes)
                 AddBox(root, centre, size);
+
+            if (kind.Tailgate != null)
+            {
+                // The tailgate is the body's grid with only its voxels in, so it lines up when hung from its hinge.
+                var hinge = new GameObject("Tailgate");
+                hinge.transform.SetParent(root.transform, false);
+                hinge.transform.localPosition = kind.Hinge;
+                var gate = Voxels.LoadVox(kind.Tailgate).Build(kind.Name + " Tailgate");
+                gate.transform.SetParent(hinge.transform, false);
+                gate.transform.localPosition = -kind.Hinge;
+                gate.transform.localScale = Vector3.one * VoxelScale;
+                gate.SetActive(true);
+                AddBox(hinge, kind.GateBox.Centre, kind.GateBox.Size);
+            }
             return root;
         }
 
