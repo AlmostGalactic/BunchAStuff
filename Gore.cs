@@ -1,19 +1,49 @@
 using System;
+using System.Collections.Generic;
 using FruktSharedLibrary.Core;
+using FruktSharedLibrary.Entities;
+using FruktSharedLibrary.Interop;
+using Il2CppLVA.Limbs;
 using Il2CppVoxelMeshGeneration.Painting;
 using UnityEngine;
 
 namespace BunchAStuff
 {
     /// <summary>
-    /// Blood inside bodies. The game paints its blood onto the outside of the skin only, so a wound opened up shows
-    /// clean flesh inside. Every blood stamp is made to paint all the way in instead, so the inside of a wound, and
-    /// what a cut opens up, is bloody too.
+    /// Blood inside bodies. The game paints its blood onto the outside of the skin only, so a wound or a cut shows clean
+    /// flesh and bone inside. Here, the moment a body loses flesh (FruktSharedLibrary's FleshLost), the walls of the new
+    /// hole are painted with the game's own blood, and so is the face of anything cut off there; while the person keeps
+    /// bleeding, the wound stays wet. The game's own stamps also paint all the way in, and run on into the body.
     /// </summary>
     internal static class Gore
     {
         /// <summary>Set while the mod paints its own marks (bruises), which stay on the skin.</summary>
         internal static bool Ours;
+
+        // The extra stamp inside under the game's blood: how far in from the skin it goes, and how much wider it is.
+        private const float Inward = 1.6f, Wider = 2.4f;
+        // Lost voxels are grouped into cells this many voxels across, and each group gets one stamp.
+        private const int GroupVoxels = 4;
+        private const int MostStampsAtOnce = 40;
+        // A wound stays wet this long while its owner bleeds, painted again this often.
+        private const float WetFor = 25f, WetEvery = 2.5f;
+        private const int MostWounds = 300;
+
+        private sealed class Wound
+        {
+            internal AbstractLimb Limb;
+            internal Transform On;
+            internal Vector3 Local, LocalNormal;
+            internal float Radius, Until, Next;
+        }
+
+        private static readonly List<Wound> Wounds = new();
+        private static readonly Dictionary<(int, int, int), (Vector3 Sum, int Count)> Groups = new();
+        // The game's own blood: its shape and colour, taken from the first blood it paints.
+        private static Texture2D _bloodShape;
+        private static Il2CppSystem.Nullable<Color> _bloodTint;
+        private static float _bloodSpacing, _bloodPixelation;
+        private static Texture2D _fallbackShape;
 
         internal static void Create()
         {
@@ -21,18 +51,171 @@ namespace BunchAStuff
             {
                 var harmony = new HarmonyLib.Harmony("BunchAStuff.Gore");
                 var original = HarmonyLib.AccessTools.Method(typeof(VoxelMeshPaintModule), nameof(VoxelMeshPaintModule.TryStamp));
-                harmony.Patch(original, prefix: new HarmonyLib.HarmonyMethod(typeof(Gore), nameof(Stamping)));
+                harmony.Patch(original, prefix: new HarmonyLib.HarmonyMethod(typeof(Gore), nameof(Stamping)),
+                    postfix: new HarmonyLib.HarmonyMethod(typeof(Gore), nameof(Stamped)));
             }
             catch (Exception e)
             {
                 FruktLog.Warning("Blood can't go inside bodies: " + e.Message);
             }
+            GameEvents.FleshLost += FleshLost;
+            GameEvents.SandboxExited += Wounds.Clear;
         }
 
         private static void Stamping(ref PaintMode mode)
         {
             if (!Ours && mode == PaintMode.Surface && Settings.BloodInside)
                 mode = PaintMode.Full;
+        }
+
+        // The game's blood on a body: remembered (to paint wounds with the same blood), and the same blood again,
+        // further in and wider, so it soaks the inside of any wound under it rather than stopping at the rim.
+        private static void Stamped(VoxelMeshPaintModule __instance, Vector3 worldPosition, Vector3 worldNormal, Texture2D coloredShape,
+            float radius, float opacity, float rotationDegrees, Il2CppSystem.Nullable<Color> tint, float minAnchorSpacing, float pixelation)
+        {
+            if (Ours || radius <= 0f || worldNormal.sqrMagnitude < 0.01f)
+                return;
+            if (_bloodShape == null && coloredShape != null)
+            {
+                _bloodShape = coloredShape;
+                _bloodTint = tint;
+                _bloodSpacing = minAnchorSpacing;
+                _bloodPixelation = pixelation;
+            }
+            if (!Settings.BloodInside)
+                return;
+            Stamp(__instance, worldPosition - worldNormal.normalized * radius * Inward, worldNormal, radius * Wider, opacity, rotationDegrees);
+        }
+
+        // ------------------------------------------------------------ wounds
+
+        private static void FleshLost(FleshLoss loss)
+        {
+            if (!Settings.BloodInside || loss.Count == 0 || !loss.Limb.Exists())
+                return;
+            var creature = loss.Limb.GetCreature();
+            if (creature == null || !creature.IsHuman())
+                return;
+            // Group the lost voxels into wound-sized cells, one stamp each.
+            Groups.Clear();
+            float cell = Mathf.Max(0.001f, loss.VoxelSize * GroupVoxels);
+            foreach (var point in loss.Points)
+            {
+                var key = (Mathf.FloorToInt(point.x / cell), Mathf.FloorToInt(point.y / cell), Mathf.FloorToInt(point.z / cell));
+                Groups.TryGetValue(key, out var group);
+                Groups[key] = (group.Sum + point, group.Count + 1);
+            }
+            var centre = loss.Limb.GetPosition();
+            float radius = loss.VoxelSize * (GroupVoxels * 0.5f + 2.5f);
+            int stamps = 0;
+            foreach (var group in Groups.Values)
+            {
+                if (stamps++ >= MostStampsAtOnce)
+                    break;
+                var at = group.Sum / group.Count;
+                var outward = at - centre;
+                var normal = outward.sqrMagnitude > 1e-6f ? outward.normalized : Vector3.up;
+                Coat(at, normal, radius, 0.95f);
+                Remember(loss.Limb, at, normal, radius);
+            }
+        }
+
+        // Blood on every body part at that spot: the walls of the hole, and the face of a piece cut off there.
+        private static void Coat(Vector3 at, Vector3 normal, float radius, float opacity)
+        {
+            foreach (var collider in Physics.OverlapSphere(at, radius, Physics.AllLayers, QueryTriggerInteraction.Ignore))
+            {
+                var limb = Creatures.LimbFromCollider(collider);
+                if (limb == null)
+                    continue;
+                var module = Bruises.PaintModule(limb);
+                if (module != null)
+                    Stamp(module, at, normal, radius, opacity, UnityEngine.Random.Range(0f, 360f));
+            }
+        }
+
+        private static void Remember(AbstractLimb limb, Vector3 at, Vector3 normal, float radius)
+        {
+            var on = limb.GetMovingTransform();
+            if (!on.Exists())
+                return;
+            if (Wounds.Count >= MostWounds)
+                Wounds.RemoveAt(0);
+            float now = Time.time;
+            Wounds.Add(new Wound
+            {
+                Limb = limb,
+                On = on,
+                Local = on.InverseTransformPoint(at),
+                LocalNormal = on.InverseTransformDirection(normal),
+                Radius = radius,
+                Until = now + WetFor,
+                Next = now + WetEvery * UnityEngine.Random.Range(0.6f, 1.2f),
+            });
+        }
+
+        /// <summary>Wounds on someone still bleeding get a little more blood now and then.</summary>
+        internal static void Update()
+        {
+            if (Wounds.Count == 0)
+                return;
+            float now = Time.time;
+            for (int i = Wounds.Count - 1; i >= 0; i--)
+            {
+                var wound = Wounds[i];
+                var creature = wound.Limb.Exists() ? wound.Limb.GetCreature() : null;
+                if (now >= wound.Until || !wound.On.Exists() || creature == null || !creature.IsLiving())
+                {
+                    Wounds.RemoveAt(i);
+                    continue;
+                }
+                if (now < wound.Next)
+                    continue;
+                wound.Next = now + WetEvery * UnityEngine.Random.Range(0.8f, 1.2f);
+                var module = Bruises.PaintModule(wound.Limb);
+                if (module != null)
+                    Stamp(module, wound.On.TransformPoint(wound.Local), wound.On.TransformDirection(wound.LocalNormal), wound.Radius, 0.35f,
+                        UnityEngine.Random.Range(0f, 360f));
+            }
+        }
+
+        // ------------------------------------------------------------ painting
+
+        private static void Stamp(VoxelMeshPaintModule module, Vector3 at, Vector3 normal, float radius, float opacity, float rotation)
+        {
+            Ours = true;
+            try
+            {
+                module.TryStamp(at, normal, _bloodShape ?? FallbackShape(), radius, opacity, PaintMode.Full, rotation,
+                    _bloodShape != null ? _bloodTint : new Il2CppSystem.Nullable<Color>(new Color(0.45f, 0.03f, 0.03f)),
+                    _bloodSpacing, _bloodPixelation);
+            }
+            catch (Exception e)
+            {
+                FruktLog.Debug("Blood couldn't go into a wound: " + e.Message);
+            }
+            finally
+            {
+                Ours = false;
+            }
+        }
+
+        // A soft round blot, for blood painted before the game has painted any of its own.
+        private static Texture2D FallbackShape()
+        {
+            if (_fallbackShape != null)
+                return _fallbackShape;
+            const int size = 32;
+            _fallbackShape = new Texture2D(size, size, TextureFormat.RGBA32, false) { name = "Bunch-A-Stuff blood", hideFlags = HideFlags.DontUnloadUnusedAsset };
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float u = (x + 0.5f) / size * 2f - 1f, v = (y + 0.5f) / size * 2f - 1f;
+                float a = Mathf.Clamp01(1.2f - Mathf.Sqrt(u * u + v * v) * 1.2f);
+                _fallbackShape.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+            }
+            _fallbackShape.Apply();
+            return _fallbackShape;
         }
     }
 }

@@ -32,7 +32,7 @@ namespace BunchAStuff
         private static readonly List<string> Report = new();
         private static readonly List<GameObject> Spawned = new();
         private static int _passed, _failed;
-        private static bool _quit, _started, _clothesOnly, _demo, _duelOnly, _insideOnly, _content, _meleeOnly, _bruiseOnly, _thumb, _xmas, _blood;
+        private static bool _quit, _started, _clothesOnly, _demo, _duelOnly, _insideOnly, _content, _meleeOnly, _bruiseOnly, _thumb, _xmas, _blood, _gore;
         private static string FlagPath => Path.Combine(MelonEnvironment.UserDataDirectory, "BunchAStuff.selftest");
         private static string LogPath => Path.Combine(MelonEnvironment.UserDataDirectory, "BunchAStuff.selftest.log");
 
@@ -49,6 +49,7 @@ namespace BunchAStuff
             _thumb = flag.IndexOf("thumb", StringComparison.OrdinalIgnoreCase) >= 0;
             _xmas = flag.IndexOf("xmas", StringComparison.OrdinalIgnoreCase) >= 0;
             _blood = flag.IndexOf("blood", StringComparison.OrdinalIgnoreCase) >= 0;
+            _gore = flag.IndexOf("gore", StringComparison.OrdinalIgnoreCase) >= 0;
             _content = _meleeOnly || flag.IndexOf("content", StringComparison.OrdinalIgnoreCase) >= 0;
             _duelOnly = _insideOnly || flag.IndexOf("duel", StringComparison.OrdinalIgnoreCase) >= 0;
             _demo = _duelOnly || flag.IndexOf("demo", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -120,6 +121,33 @@ namespace BunchAStuff
                     Shot("thumb-" + i);
                     yield return Wait(1.5f);
                 }
+                yield break;
+            }
+            if (_gore)
+            {
+                // Insides getting bloody: a deep wound in the chest and an arm off, both left to bleed, close up.
+                Creatures.DeleteAll();
+                yield return Wait(1f);
+                AbstractCreature person = null;
+                foreach (var step in SpawnHuman(LocalPlayer.GetPointInFront(1.8f), c => person = c))
+                    yield return step;
+                Hang(person, 1.4f);
+                yield return Wait(1.5f);
+                var chest = person.GetLimb(HumanoidNodeTagValue.Spine);
+                var front = chest.GetPosition() - LocalPlayer.Forward * 0.12f;
+                var muzzle = chest.GetPosition() - LocalPlayer.Forward;
+                for (int i = 0; i < 10; i++)
+                    FruktSharedLibrary.Combat.Bullets.Launch(muzzle, FruktSharedLibrary.Combat.Bullets.Spread(LocalPlayer.Forward, 3f), FruktSharedLibrary.Combat.Bullets.Caliber.Pellet);
+                bool hurt = true;
+                bool off = person.GetLimb(HumanoidNodeTagValue.LeftForearm)?.Detach() ?? false;
+                Log($"Gore: chest wound {hurt}, forearm off {off}, chest wholeness {chest.GetWholeness():0}");
+                foreach (var (label, wait) in new[] { ("g1", 1f), ("g8", 7f), ("g20", 12f) })
+                {
+                    yield return Wait(wait);
+                    Log("GORE " + label);
+                }
+                yield return Wait(2f);
+                Log("GORE done");
                 yield break;
             }
             if (_blood)

@@ -44,6 +44,7 @@ namespace BunchAStuff
             Timing.Run("Bruises", Bruises.Update);
             Timing.Run("Injuries", Injuries.Update);
             Timing.Run("Clothes", Clothes.Update);
+            Timing.Run("Gore", Gore.Update);
             Timing.Run("Teams", Teams.Update);
         }
 
