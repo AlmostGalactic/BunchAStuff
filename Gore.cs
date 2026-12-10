@@ -138,6 +138,7 @@ namespace BunchAStuff
 
         private static void FleshLost(FleshLoss loss)
         {
+            _losses++;
             if (!Settings.BloodInside || loss.Count == 0 || !loss.Limb.Exists())
                 return;
             var creature = loss.Limb.GetCreature();
@@ -205,9 +206,10 @@ namespace BunchAStuff
         /// <summary>Wounds on someone still bleeding get a little more blood now and then.</summary>
         internal static void Update()
         {
+            float now = Time.time;
+            Report(now);
             if (Wounds.Count == 0)
                 return;
-            float now = Time.time;
             for (int i = Wounds.Count - 1; i >= 0; i--)
             {
                 var wound = Wounds[i];
@@ -228,6 +230,23 @@ namespace BunchAStuff
             }
         }
 
+        // What it's been doing, in the debug log, for when blood inside wounds seems to stop: whether flesh losses still
+        // arrive, and whether the game still takes the blood painted on them.
+        private static int _losses, _stamped, _refused, _noSurface;
+        private static float _nextReport;
+
+        private static void Report(float now)
+        {
+            if (now < _nextReport)
+                return;
+            _nextReport = now + 15f;
+            if (_losses + _stamped + _refused + _noSurface == 0)
+                return;
+            FruktLog.Debug($"Gore: last 15 s: {_losses} flesh losses, {_stamped} stamps painted, {_refused} declined, {_noSurface} found no surface, " +
+                           $"{Wounds.Count} wounds wet, blood {(Usable(_bloodShape) ? "the game's" : "our own")}, setting {(Settings.BloodInside ? "on" : "off")}");
+            _losses = _stamped = _refused = _noSurface = 0;
+        }
+
         // ------------------------------------------------------------ painting
 
         private static void Stamp(VoxelMeshPaintModule module, Vector3 at, Vector3 normal, float radius, float opacity, float rotation)
@@ -236,9 +255,15 @@ namespace BunchAStuff
             Ours = true;
             try
             {
-                module.TryStamp(at, normal, game ? _bloodShape : FallbackShape(), radius, opacity, PaintMode.Full, rotation,
+                var result = module.TryStamp(at, normal, game ? _bloodShape : FallbackShape(), radius, opacity, PaintMode.Full, rotation,
                     game ? _bloodTint : new Il2CppSystem.Nullable<Color>(new Color(0.45f, 0.03f, 0.03f)),
                     game ? _bloodSpacing : 0f, game ? _bloodPixelation : 0f);
+                if (result == PaintResult.Painted)
+                    _stamped++;
+                else if (result == PaintResult.NoSurface)
+                    _noSurface++;
+                else
+                    _refused++;
             }
             catch (Exception e)
             {

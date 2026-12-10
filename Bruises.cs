@@ -79,7 +79,9 @@ namespace BunchAStuff
         private const int Speckles = Shapes;
 
         private static readonly List<Bruise> All = new();
-        private static readonly HashSet<IntPtr> Watched = new();
+        // Bodies already reporting knocks. The body itself is held, not just its address: the game reuses a deleted
+        // body's memory for the next one, and a new person at an old address would otherwise never be watched.
+        private static readonly Dictionary<IntPtr, Rigidbody> Watched = new();
         private static readonly Dictionary<IntPtr, float> LastBruised = new();
         private static readonly Stopwatch Clock = new();
         private static Texture2D[] _shapes;
@@ -251,6 +253,11 @@ namespace BunchAStuff
         // Every living person's limbs report hard knocks. New people are picked up within a second.
         private static void WatchEveryone()
         {
+            foreach (var gone in Watched.Where(p => !p.Value.Exists()).Select(p => p.Key).ToList())
+            {
+                Watched.Remove(gone);
+                LastBruised.Remove(gone);
+            }
             foreach (var creature in Creatures.Living.ToList())
             {
                 if (!creature.IsHuman())
@@ -258,7 +265,7 @@ namespace BunchAStuff
                 foreach (var limb in creature.GetLimbs())
                 {
                     var body = limb.GetRigidbody();
-                    if (!body.Exists() || !Watched.Add(body.Pointer))
+                    if (!body.Exists() || !Watched.TryAdd(body.Pointer, body))
                         continue;
                     var events = ObjectEvents.For(body.gameObject);
                     events.HitSpeed = BruiseSpeed;

@@ -167,6 +167,15 @@ namespace BunchAStuff
                 },
                 ctx => ctx.Creature != null && ctx.Creature.IsHuman(),
                 priority: 490);
+            // Syringe effects are kept by address; the game reuses a removed person's memory for the next one, who
+            // mustn't inherit them.
+            GameEvents.CreatureRemoved += creature =>
+            {
+                if (creature == null)
+                    return;
+                Strong.Remove(creature.Pointer);
+                Berserk.Remove(creature.Pointer);
+            };
         }
 
         internal static bool IsFighting(AbstractCreature creature) => creature != null && Fighters.ContainsKey(creature.Pointer);

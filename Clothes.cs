@@ -121,7 +121,7 @@ namespace BunchAStuff
         private const double BudgetMs = 2.5;
 
         private static ModTool _spawner;
-        private static readonly HashSet<IntPtr> Seen = new();
+        private static readonly Dictionary<IntPtr, HumanSpawner> Seen = new();
         private static readonly List<HumanSpawner> Clothed = new();
         private static readonly List<Job> Jobs = new();
         private static readonly List<(AbstractCreature Creature, float At)> Waiting = new();
@@ -274,8 +274,28 @@ namespace BunchAStuff
         }
 
         /// <summary>True if clothes cover a limb (bruises don't go under them).</summary>
+        /// <summary>Whether cloth covers that spot of the body part: the bare part of a short sleeve or shorts doesn't count.</summary>
         internal static bool Covers(AbstractLimb limb, Vector3 point)
-            => limb.Exists() && Pieces.Any(p => !p.IsHat && Wears(p, limb) && p.V.Count > 0);
+        {
+            if (!limb.Exists())
+                return false;
+            foreach (var piece in Pieces)
+            {
+                if (piece.IsHat || !Wears(piece, limb) || piece.V.Count == 0 || !piece.Object.Exists())
+                    continue;
+                // Cloth sits a voxel or two out from the skin under it.
+                var at = CellAt(piece, point);
+                int cx = Mathf.RoundToInt(at.x), cy = Mathf.RoundToInt(at.y), cz = Mathf.RoundToInt(at.z);
+                for (int x = cx - 2; x <= cx + 2; x++)
+                for (int y = cy - 2; y <= cy + 2; y++)
+                for (int z = cz - 2; z <= cz + 2; z++)
+                {
+                    if (piece.V.Has(x, y, z))
+                        return true;
+                }
+            }
+            return false;
+        }
 
         /// <summary>Dresses someone in a random outfit, or the one given.</summary>
         internal static void Dress(AbstractCreature creature, Outfits.Outfit outfit = null)
@@ -306,10 +326,15 @@ namespace BunchAStuff
         private static void FindSpawners()
         {
             Clothed.RemoveAll(s => !s.Exists());
+            // Spawners that are gone are forgotten: the game reuses their memory, and a new spawner at the same address
+            // would otherwise count as already seen. Holding the spawner itself keeps its address from being reused
+            // while it's listed.
+            foreach (var gone in Seen.Where(p => !p.Value.Exists()).Select(p => p.Key).ToList())
+                Seen.Remove(gone);
             bool ours = Time.time - _heldAt < HeldGrace;
             foreach (var spawner in GameServices.FindObjects<HumanSpawner>())
             {
-                if (spawner.Exists() && spawner.gameObject.activeInHierarchy && Seen.Add(spawner.Pointer) && ours)
+                if (spawner.Exists() && spawner.gameObject.activeInHierarchy && Seen.TryAdd(spawner.Pointer, spawner) && ours)
                     Clothed.Add(spawner);
             }
         }
