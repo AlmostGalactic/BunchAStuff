@@ -32,7 +32,7 @@ namespace BunchAStuff
         private static readonly List<string> Report = new();
         private static readonly List<GameObject> Spawned = new();
         private static int _passed, _failed;
-        private static bool _quit, _started, _clothesOnly, _demo, _duelOnly, _insideOnly, _content, _meleeOnly, _bruiseOnly, _thumb, _xmas;
+        private static bool _quit, _started, _clothesOnly, _demo, _duelOnly, _insideOnly, _content, _meleeOnly, _bruiseOnly, _thumb, _xmas, _blood;
         private static string FlagPath => Path.Combine(MelonEnvironment.UserDataDirectory, "BunchAStuff.selftest");
         private static string LogPath => Path.Combine(MelonEnvironment.UserDataDirectory, "BunchAStuff.selftest.log");
 
@@ -48,6 +48,7 @@ namespace BunchAStuff
             _bruiseOnly = flag.IndexOf("bruise", StringComparison.OrdinalIgnoreCase) >= 0;
             _thumb = flag.IndexOf("thumb", StringComparison.OrdinalIgnoreCase) >= 0;
             _xmas = flag.IndexOf("xmas", StringComparison.OrdinalIgnoreCase) >= 0;
+            _blood = flag.IndexOf("blood", StringComparison.OrdinalIgnoreCase) >= 0;
             _content = _meleeOnly || flag.IndexOf("content", StringComparison.OrdinalIgnoreCase) >= 0;
             _duelOnly = _insideOnly || flag.IndexOf("duel", StringComparison.OrdinalIgnoreCase) >= 0;
             _demo = _duelOnly || flag.IndexOf("demo", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -119,6 +120,52 @@ namespace BunchAStuff
                     Shot("thumb-" + i);
                     yield return Wait(1.5f);
                 }
+                yield break;
+            }
+            if (_blood)
+            {
+                // Blood soaking into clothes and spreading: one rifle round in each chest, on white, grey and red cloth.
+                Creatures.DeleteAll();
+                yield return Wait(1f);
+                var across = LocalPlayer.CameraRotation * Vector3.right;
+                var outfits = new[] { "T-Shirt and Jeans", "Hoodie", "Christmas Jumper" };
+                var shot = new List<AbstractCreature>();
+                for (int i = 0; i < outfits.Length; i++)
+                {
+                    AbstractCreature person = null;
+                    foreach (var step in SpawnHuman(LocalPlayer.GetPointInFront(3.6f) + across * (i - 1f) * 1.9f, c => person = c))
+                        yield return step;
+                    Clothes.Dress(person, Outfits.Named(outfits[i]));
+                    shot.Add(person);
+                }
+                for (float end = Now() + 15f; Clothes.Busy && Now() < end;)
+                    yield return null;
+                yield return Wait(1f);
+                // A wound under the shirt that keeps bleeding for five seconds, as the game paints blood on skin. No
+                // real wound, so nobody covers it with their hands and the cloth can be seen.
+                var feed = Scheduler.Every(0.2f, () =>
+                {
+                    foreach (var person in shot)
+                    {
+                        var chest = person.GetLimb(HumanoidNodeTagValue.Spine);
+                        if (chest != null)
+                            Clothes.Stain(chest, chest.GetPosition() - LocalPlayer.Forward * 0.13f + Vector3.up * 0.05f, 0.03f, 0.6f);
+                    }
+                });
+                foreach (var (label, wait) in new[] { ("t1", 1f), ("t5", 4f), ("t15", 10f) })
+                {
+                    if (label == "t15")
+                        feed.Cancel();
+                    Clothes.SpentMs = Clothes.WorstMs = 0;
+                    Clothes.SpentFrames = 0;
+                    yield return Wait(wait);
+                    Log($"Blood at {label}: {Clothes.WetCells} wet, {Clothes.SoakedCells} soaked, clothes {Clothes.SpentMs / Math.Max(1, Clothes.SpentFrames):0.00} ms a frame, worst {Clothes.WorstMs:0.0}");
+                    Log("BLOOD " + label);
+                }
+                feed.Cancel();
+                Check("Blood soaks into the clothes", Clothes.BloodStamps > 0, $"{Clothes.BloodStamps} stamps");
+                yield return Wait(2f);
+                Log("BLOOD done");
                 yield break;
             }
             if (_xmas)

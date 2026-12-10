@@ -25,7 +25,7 @@ namespace BunchAStuff
     /// carried by it. Where the body under it is shot, cut or blown away, the cloth there tears out, leaving a ragged
     /// edge stained with blood; a limb that's cut off takes its piece with it, and a hat falls off a badly hurt head.
     /// </summary>
-    internal static unsafe class Clothes
+    internal static unsafe partial class Clothes
     {
         private sealed class Piece
         {
@@ -50,6 +50,9 @@ namespace BunchAStuff
             internal bool IsHat;
             internal float Wholeness;
             internal bool Stained;
+            // Blood (see ClothBlood.cs): how soaked each cloth voxel is, and the liquid still spreading through it.
+            internal readonly Dictionary<(int, int, int), float> Soak = new();
+            internal readonly Dictionary<(int, int, int), float> Wet = new();
             internal Vector3Int Grid;
             internal int Top;
             internal string Name;
@@ -235,6 +238,11 @@ namespace BunchAStuff
                 MakeSome();
             if (Pieces.Count > 0)
                 Watch();
+            if ((_spread += Time.deltaTime) >= SpreadEvery)
+            {
+                _spread = 0f;
+                Spread();
+            }
             if ((_stain += Time.deltaTime) >= RepaintStainsEvery)
             {
                 _stain = 0f;
@@ -451,8 +459,7 @@ namespace BunchAStuff
             int nx = Math.Max(2, Mathf.RoundToInt(size.x / Unit)), ny = Math.Max(2, Mathf.RoundToInt(size.y / Unit)), nz = Math.Max(2, Mathf.RoundToInt(size.z / Unit));
             var cell = new Vector3(size.x / nx, size.y / ny, size.z / nz);
             var voxels = new Voxels();
-            foreach (var colour in job.Outfit.Colours)
-                voxels.Key(colour.Key, colour.Value);
+            AddKeys(voxels, job.Outfit.Colours);
             var fit = new Fit(voxels, nx, ny, nz);
             job.Make(fit);
             if (voxels.Count == 0)
@@ -614,42 +621,14 @@ namespace BunchAStuff
             }
         }
 
-        // The cloth voxels in the splash turn red, darker in the middle, with a ragged edge. Weak stamps (drips and
-        // smears) stain less of it.
+        // Blood soaks into the cloth round the splash and spreads from there (see ClothBlood.cs). Weak stamps (drips
+        // and smears) put less on.
         private static void Stain(Piece piece, Vector3 point, float radius, float opacity)
         {
             if (radius <= 0f || opacity <= 0.02f)
                 return;
-            // In cloth voxels, with the distance worked out in metres.
-            var at = CellAt(piece, point);
-            // The cloth sits a voxel out from the skin the blood was painted on.
-            float reach = radius + Mathf.Max(piece.Cell.x, Mathf.Max(piece.Cell.y, piece.Cell.z));
-            int x0 = Mathf.FloorToInt(at.x - reach / piece.Cell.x), x1 = Mathf.CeilToInt(at.x + reach / piece.Cell.x);
-            int y0 = Mathf.FloorToInt(at.y - reach / piece.Cell.y), y1 = Mathf.CeilToInt(at.y + reach / piece.Cell.y);
-            int z0 = Mathf.FloorToInt(at.z - reach / piece.Cell.z), z1 = Mathf.CeilToInt(at.z + reach / piece.Cell.z);
-            if ((long)(x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > 20000)
-                return;
-            float strength = Mathf.Clamp01(opacity * 1.5f);
-            bool any = false;
-            for (int x = x0; x <= x1; x++)
-            for (int y = y0; y <= y1; y++)
-            for (int z = z0; z <= z1; z++)
-            {
-                char key = piece.V.At(x, y, z);
-                if (key == ' ' || key == Outfits.DarkBlood)
-                    continue;
-                var offset = Vector3.Scale(new Vector3(x, y, z) - at, piece.Cell);
-                float d = offset.magnitude / reach;
-                if (d > 1f || Random.value > strength * (1.15f - d))
-                    continue;
-                piece.V.Paint(x, x, y, y, z, z, key == Outfits.Blood || d < 0.35f ? Outfits.DarkBlood : Outfits.Blood);
-                any = true;
-            }
-            if (any)
-            {
-                piece.Stained = true;
+            if (Wet(piece, point, radius, opacity))
                 BloodStamps++;
-            }
         }
 
         // ------------------------------------------------------------ tearing
@@ -876,8 +855,7 @@ namespace BunchAStuff
         private static void Split(Piece piece, VoxelMesh onto, List<(int X, int Y, int Z)> cells)
         {
             var voxels = new Voxels();
-            foreach (var colour in piece.Colours)
-                voxels.Key(colour.Key, colour.Value);
+            AddKeys(voxels, piece.Colours);
             var split = new Piece
             {
                 Limb = Creatures.LimbFromGameObject(onto.gameObject),
