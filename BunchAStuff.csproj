@@ -27,6 +27,11 @@
     <Reference Include="$(FruktGameDir)\MelonLoader\Il2CppAssemblies\*.dll" Private="false" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Voxel models made by Models\car.py. -->
+    <EmbeddedResource Include="Models\*.txt" LogicalName="BunchAStuff.Models.%(Filename).txt" />
+  </ItemGroup>
+
   <Target Name="CheckFruktGameDir" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="!Exists('$(FruktGameDir)\MelonLoader\Il2CppAssemblies')"
            Text="Can't find FRUKT with MelonLoader at '$(FruktGameDir)'. Set FruktGameDir in $(MSBuildProjectFile), or the FRUKT_DIR environment variable, to the game's folder. If MelonLoader is installed, start the game once so it makes MelonLoader\Il2CppAssemblies." />

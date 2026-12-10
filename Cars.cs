@@ -23,62 +23,99 @@ namespace BunchAStuff
 {
     /// <summary>
     /// A car, under Vehicles in the terminal. Put one down, look at it and press the car key (F) to get in: W and S
-    /// drive and brake, A and D steer, Space is the handbrake, R puts it back on its wheels. It weighs what a real
-    /// car does, and everything it does to people is the physics of a tonne and a bit hitting them: the mod only
-    /// adds the bruises and broken bones a hit that hard would leave.
+    /// drive and brake, A and D steer, Space is the handbrake, R puts it back on its wheels. It runs on Unity's own
+    /// vehicle physics (wheel colliders with springs, dampers and tyre grip) and weighs what a real car does, so
+    /// everything it does to people is a tonne and a bit hitting them: the mod only adds the bruises and broken bones
+    /// a hit that hard leaves.
     /// </summary>
     internal static class Cars
     {
-        // ------------------------------------------------------------ tuning (metres, kilograms, seconds)
+        // ------------------------------------------------------------ tuning (metres, kilograms, newton-metres)
 
         private const float Mass = 1300f;
-        private const float VoxelScale = 5f;                  // the model's voxels are 5 cm
-        private const float WheelRadius = 0.35f;
-        private const float SpringTravel = 0.3f;              // rest-to-full length of each spring
-        private const float SpringSag = 0.12f;                // how far the springs sink under the car's weight
-        private const float DamperRatio = 0.35f;
-        private const float EngineForce = 9000f;              // at the road, all four wheels together, from standstill
-        private const float TopSpeed = 33f;                   // about 120 km/h
+        private const float VoxelScale = 4f;                  // the model's voxels are 4 cm (Voxels.Size is 1 cm)
+        private const float WheelRadius = 0.335f;
+        private const float Sag = 0.08f;                      // how far each spring sinks under the car's weight
+        private const float Bump = 0.13f;                     // travel from rest up to the bump stop
+        private const float Droop = 0.12f;                    // travel from rest down to hanging free
+        private const float DampingRatio = 0.32f;
+        private const float DriveForce = 6800f;               // at the rear tyres together, from standstill
+        private const float BrakeForce = 11000f;              // all four tyres together
+        private const float TopSpeed = 38f;                   // about 135 km/h
         private const float ReverseSpeed = 9f;
-        private const float BrakeForce = 14000f;
-        private const float Grip = 1.15f;                     // tyre friction against the load on it
-        private const float HandbrakeGrip = 0.35f;            // rear grip with the handbrake on: it slides
-        private const float RollingDrag = 120f;
-        private const float AirDrag = 0.45f;
-        private const float MaxSteer = 34f, MaxSteerFast = 9f;
-        private const float EnterRange = 4.5f;
+        private const float Grip = 1.05f;                     // tyre friction: force per unit of load
+        private const float HandbrakeGrip = 0.45f;            // the rear tyres with the handbrake on: they slide
+        private const float RollingDrag = 60f;
+        private const float AirDrag = 0.42f;                  // ½ ρ Cd A for a hatchback
+        private const float MaxSteer = 35f, MaxSteerFast = 8f;
+        private const float AntiRoll = 16000f;
+        private const float EnterRange = 5f;
 
-        // Where the wheels sit on the car, in the root's space: x across, z along.
-        private static readonly Vector3[] WheelMounts =
+        // Wheel centres at rest, in the car's space (y up from the ground, z forward): front left, front right,
+        // rear left, rear right.
+        private static readonly Vector3[] Axles =
         {
-            new(-0.78f, 0.45f, 1.38f), new(0.78f, 0.45f, 1.38f),   // front left, front right
-            new(-0.78f, 0.45f, -1.33f), new(0.78f, 0.45f, -1.33f), // rear left, rear right
+            new(-0.76f, 0.32f, 1.28f), new(0.76f, 0.32f, 1.28f),
+            new(-0.76f, 0.32f, -1.32f), new(0.76f, 0.32f, -1.32f),
         };
 
         private sealed class Car
         {
             internal GameObject Root;
             internal Rigidbody Body;
-            internal Transform[] Wheels = new Transform[4];
+            internal readonly Transform[] Models = new Transform[4];
             internal Collider[] Colliders;
-            internal readonly float[] LastLength = { -1f, -1f, -1f, -1f };
+            internal float Steer;
+            internal readonly float[] Length = { float.NaN, float.NaN, float.NaN, float.NaN };  // mount to wheel centre
             internal readonly float[] Spin = new float[4];
             internal readonly bool[] Grounded = new bool[4];
-            internal float Steer;
             internal readonly Dictionary<IntPtr, float> LastHurt = new();
+            internal int GroundedCount => Grounded.Count(g => g);
         }
 
+        // Each spring hangs from a mount this far above the wheel centre at rest.
+        private const float MountHeight = 0.3f;
+        // Game-side arrays: a plain C# array handed to a NonAlloc query is copied, and the results land in the copy.
+        private static readonly Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<RaycastHit> Hits = new(16);
+
         private static readonly List<Car> All = new();
-        private static readonly RaycastHit[] Hits = new RaycastHit[16];
-        private static readonly Collider[] Touching = new Collider[64];
+        private static readonly Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Collider> Touching = new(64);
         private static Car _driving;
         private static ModProp _prop;
-        private static float _lastYaw;
+        private static float _lastYaw, _nextLog;
         private static Collider[] _playerColliders = new Collider[0];
         private static float _throttle, _steerInput;
         private static bool _handbrake;
 
         internal static bool Driving => _driving != null;
+
+        // ------------------------------------------------------------ for the self-test
+
+        /// <summary>Holds the throttle at this (the self-test's foot on the pedal); NaN to use the keys.</summary>
+        internal static float TestThrottle = float.NaN;
+
+        internal static GameObject Place(Vector3 position, Quaternion rotation) => _prop.Place(position, rotation);
+
+        internal static void GetIn(GameObject copy)
+        {
+            var car = All.Find(c => c.Root.Pointer == copy.Pointer);
+            if (car == null)
+                return;
+            _driving = car;
+            _lastYaw = Mathf.Atan2(copy.transform.forward.x, copy.transform.forward.z) * Mathf.Rad2Deg;
+            IgnorePlayer(car, true);
+        }
+
+        internal static (float Speed, int Grounded, float Height) State(GameObject copy)
+        {
+            var car = All.Find(c => c.Root.Pointer == copy.Pointer);
+            if (car == null)
+                return (0f, 0, 0f);
+            // The ground under the car's middle (the ray starts inside the car, so its own body is skipped).
+            float height = CastWheel(car, copy.transform.TransformPoint(Vector3.up * 0.6f), Vector3.down, 5f, out var ground)
+                ? copy.transform.position.y - ground.point.y : float.NaN;
+            return (car.Body.velocity.magnitude, car.GroundedCount, height);
+        }
 
         // ------------------------------------------------------------ setup
 
@@ -89,7 +126,7 @@ namespace BunchAStuff
             _prop.WithCategory("Vehicles");
             _prop.WithDescription("A red hatchback. Look at it and press F to get in. W/S drive, A/D steer, Space handbrake, R flips it back over, F gets out.")
                 .WithCard("Weight", "1300 kg")
-                .WithCard("Top speed", "120 km/h");
+                .WithCard("Top speed", "135 km/h");
             _prop.OnPlaced(Track);
             PatchMovement();
         }
@@ -101,15 +138,22 @@ namespace BunchAStuff
                 return;
             var car = new Car { Root = copy, Body = body };
             body.mass = Mass;
-            body.centerOfMass = new Vector3(0f, 0.35f, 0.05f);
+            body.isKinematic = false;
+            body.useGravity = true;
+            body.centerOfMass = new Vector3(0f, 0.45f, 0.05f);
             body.interpolation = RigidbodyInterpolation.Interpolate;
             body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-            body.maxAngularVelocity = 12f;
+            body.maxAngularVelocity = 10f;
             for (int i = 0; i < 4; i++)
-                car.Wheels[i] = copy.transform.Find("Wheel " + i);
+                car.Models[i] = copy.transform.Find("Wheel " + i);
             car.Colliders = copy.GetComponentsInChildren<Collider>().ToArray();
             All.Add(car);
+            FruktLog.Debug($"Car placed at {copy.transform.position}, layer {copy.layer}, kinematic {body.isKinematic}, ground mask {Ground}");
         }
+
+        // What the tyres stand on: everything solid except the player and the animation rigs (people's ragdolls
+        // count, so the wheels go over them).
+        private static int Ground => Physics.AllLayers & ~Layers.Puppeteer & ~(1 << 2);
 
         // ------------------------------------------------------------ every frame
 
@@ -121,7 +165,7 @@ namespace BunchAStuff
             if (All.Count == 0 || !GameState.InSandbox)
                 return;
 
-            if (Settings.CarKey?.WasPressed() == true && !ModMenu.IsOpen)
+            if (Settings.CarKey?.WasPressed() == true && !ModMenu.IsOpen && !Inventory.TerminalOpen)
             {
                 if (_driving != null)
                     GetOut();
@@ -133,21 +177,31 @@ namespace BunchAStuff
             {
                 _throttle = _steerInput = 0f;
                 _handbrake = false;
-                return;
             }
-            float forward = (FruktInput.GetKey(Key.W) ? 1f : 0f) - (FruktInput.GetKey(Key.S) ? 1f : 0f);
-            float side = (FruktInput.GetKey(Key.D) ? 1f : 0f) - (FruktInput.GetKey(Key.A) ? 1f : 0f);
-            _throttle = forward;
-            _steerInput = Mathf.MoveTowards(_steerInput, side, Time.deltaTime * (side == 0f ? 4f : 2.5f));
-            _handbrake = FruktInput.GetKey(Key.Space);
-            if (FruktInput.GetKeyDown(Key.R))
-                Flip(_driving);
+            else
+            {
+                float forward = (FruktInput.GetKey(Key.W) ? 1f : 0f) - (FruktInput.GetKey(Key.S) ? 1f : 0f);
+                if (!float.IsNaN(TestThrottle))
+                    forward = TestThrottle;
+                float side = (FruktInput.GetKey(Key.D) ? 1f : 0f) - (FruktInput.GetKey(Key.A) ? 1f : 0f);
+                _throttle = forward;
+                _steerInput = Mathf.MoveTowards(_steerInput, side, Time.deltaTime * (side == 0f ? 5f : 3f));
+                _handbrake = FruktInput.GetKey(Key.Space);
+                if (FruktInput.GetKeyDown(Key.R))
+                    Flip(_driving);
+                if (Time.unscaledTime >= _nextLog)
+                {
+                    _nextLog = Time.unscaledTime + 3f;
+                    FruktLog.Debug($"Car: {_driving.Body.velocity.magnitude * 3.6f:0} km/h, {_driving.GroundedCount}/4 wheels down, springs "
+                                   + string.Join(" ", _driving.Length.Select(l => l.ToString("0.00"))) + $", at {_driving.Root.transform.position}");
+                }
+            }
 
             foreach (var car in All)
-                SpinWheels(car);
+                PlaceWheelModels(car);
         }
 
-        /// <summary>Keeps the player in their seat: the camera rides behind the car and turns with it.</summary>
+        /// <summary>Keeps the player with the car: the view rides behind it and turns with it.</summary>
         internal static void LateUpdate()
         {
             if (_driving == null || !_driving.Root.Exists())
@@ -157,7 +211,7 @@ namespace BunchAStuff
             if (flatForward.sqrMagnitude < 0.01f)
                 flatForward = Vector3.ProjectOnPlane(t.up, Vector3.up);
             flatForward.Normalize();
-            LocalPlayer.Teleport(t.position + Vector3.up * 1.6f - flatForward * 5.5f);
+            LocalPlayer.Teleport(t.position + Vector3.up * 2.1f - flatForward * 6f);
 
             // Turn the view with the car, so steering doesn't leave the player looking sideways.
             float yaw = Mathf.Atan2(flatForward.x, flatForward.z) * Mathf.Rad2Deg;
@@ -186,129 +240,168 @@ namespace BunchAStuff
                 if (!car.Root.Exists() || car.Body.isKinematic)
                     continue;
                 bool mine = car == _driving;
-                Drive(car, mine ? _throttle : 0f, mine ? _steerInput : 0f, mine ? _handbrake : !mine);
+                Drive(car, mine ? _throttle : 0f, mine ? _steerInput : 0f, mine && _handbrake, parked: !mine);
                 HurtWhatItHits(car);
             }
         }
 
-        // ------------------------------------------------------------ physics
+        // ------------------------------------------------------------ driving
 
-        private static void Drive(Car car, float throttle, float steerInput, bool handbrake)
+        // Each wheel is a spring and damper hanging from the body, with a tyre where it meets the ground (the same
+        // model as Unity's wheel colliders, which this game's build leaves out). The tyre pushes the car along,
+        // brakes it and stops it sliding sideways, but never harder than its grip on the load it carries, so it
+        // slides when pushed past that. Everything it does to the ground it also does back to whatever is under it.
+        private static void Drive(Car car, float throttle, float steerInput, bool handbrake, bool parked)
         {
             var body = car.Body;
             var t = car.Root.transform;
+            var up = t.up;
             float dt = Time.fixedDeltaTime;
-            float gravity = Physics.gravity.magnitude;
-            float stiffness = Mass * gravity / 4f / SpringSag;
-            float damping = DamperRatio * 2f * Mathf.Sqrt(stiffness * Mass / 4f);
-            float rayLength = SpringTravel + WheelRadius;
+            float stiffness = Mass * Physics.gravity.magnitude / 4f / Sag;
+            float damping = DampingRatio * 2f * Mathf.Sqrt(stiffness * Mass / 4f);
+            float free = MountHeight + Droop, bumpStop = MountHeight - Bump;
             float speed = Vector3.Dot(body.velocity, t.forward);
-            float steerLimit = Mathf.Lerp(MaxSteer, MaxSteerFast, Mathf.Abs(speed) / TopSpeed);
-            car.Steer = steerInput * steerLimit;
+            car.Steer = steerInput * Mathf.Lerp(MaxSteer, MaxSteerFast, Mathf.Clamp01(Mathf.Abs(speed) / 30f));
 
-            int grounded = 0;
-            for (int i = 0; i < 4; i++)
-                if (car.Grounded[i])
-                    grounded++;
+            // What the pedals ask for: engine force at the rear tyres, and how hard (0 to 1) the brakes are on.
+            float drive = 0f, brake = 0f;
+            if (parked)
+                brake = 1f;
+            else if (throttle > 0f)
+            {
+                if (speed < -0.5f)
+                    brake = 1f;
+                else
+                    drive = DriveForce * Mathf.Clamp01(1f - speed / TopSpeed);
+            }
+            else if (throttle < 0f)
+            {
+                if (speed > 0.5f)
+                    brake = 1f;
+                else
+                    drive = -DriveForce * 0.6f * Mathf.Clamp01(1f + speed / ReverseSpeed);
+            }
 
             for (int i = 0; i < 4; i++)
             {
-                var origin = t.TransformPoint(WheelMounts[i]);
-                var down = -t.up;
                 bool front = i < 2;
-                car.Grounded[i] = CastWheel(car, origin, down, rayLength, out var hit);
+                var mount = t.TransformPoint(Axles[i] + Vector3.up * MountHeight);
+                car.Grounded[i] = CastWheel(car, mount, -up, free + WheelRadius, out var hit);
                 if (!car.Grounded[i])
                 {
-                    car.LastLength[i] = -1f;
+                    car.Length[i] = free;
                     continue;
                 }
 
-                // Spring and damper along the car's up.
+                // The spring and damper.
                 float length = hit.distance - WheelRadius;
-                float last = car.LastLength[i] < 0f ? length : car.LastLength[i];
-                car.LastLength[i] = length;
-                float compression = SpringTravel - length;
-                float springSpeed = (last - length) / dt;
-                float load = Mathf.Max(0f, stiffness * compression + damping * springSpeed);
-                var up = t.up;
-                body.AddForceAtPosition(up * load, hit.point);
-                // Whatever the wheel is on gets pushed down just as hard: this is how being run over hurts.
-                if (hit.rigidbody != null && hit.rigidbody != body && !hit.rigidbody.isKinematic)
-                    hit.rigidbody.AddForceAtPosition(-up * load, hit.point);
+                float last = float.IsNaN(car.Length[i]) ? length : car.Length[i];
+                car.Length[i] = length;
+                float closing = (last - length) / dt;
+                float load = stiffness * (MountHeight + Sag - length) + damping * closing;
+                if (length < bumpStop)
+                    load += (bumpStop - length) * stiffness * 10f;     // the bump stop: much stiffer
+                load = Mathf.Max(0f, load);
+                var centre = mount - up * length;
+                body.AddForceAtPosition(up * load, centre);
+                var under = hit.rigidbody;
+                bool pushUnder = under != null && under.Pointer != body.Pointer && !under.isKinematic;
+                if (pushUnder)
+                    under.AddForceAtPosition(-up * load, hit.point);
 
-                // Tyre forces in the ground's plane.
-                var wheelRotation = front ? Quaternion.AngleAxis(car.Steer, up) : Quaternion.identity;
-                var wheelForward = Vector3.ProjectOnPlane(wheelRotation * t.forward, hit.normal).normalized;
+                // The tyre.
+                var heading = front ? Quaternion.AngleAxis(car.Steer, up) * t.forward : t.forward;
+                var wheelForward = Vector3.ProjectOnPlane(heading, hit.normal).normalized;
                 var wheelRight = Vector3.Cross(hit.normal, wheelForward).normalized;
                 var velocity = body.GetPointVelocity(hit.point);
-                if (hit.rigidbody != null)
-                    velocity -= hit.rigidbody.GetPointVelocity(hit.point);
+                if (pushUnder)
+                    velocity -= under.GetPointVelocity(hit.point);
                 float along = Vector3.Dot(velocity, wheelForward);
                 float across = Vector3.Dot(velocity, wheelRight);
+                bool locked = handbrake && !front;
+                float grip = (locked ? HandbrakeGrip : Grip) * load;
+                float share = Mass / 4f / dt;                          // force that stops this corner in one step
 
-                float drive = 0f;
-                if (throttle > 0f)
-                    drive = along < -0.5f ? BrakeForce : EngineForce * Mathf.Clamp01(1f - along / TopSpeed);
-                else if (throttle < 0f)
-                    drive = along > 0.5f ? -BrakeForce : -EngineForce * 0.6f * Mathf.Clamp01(1f + along / ReverseSpeed);
-                drive /= Mathf.Max(1, grounded);
-                if (handbrake && !front)
-                    drive = -Mathf.Sign(along) * Mathf.Min(Mathf.Abs(along) * Mass / 4f / dt, BrakeForce * 0.5f);
-                drive -= along * RollingDrag;
-
-                // Sideways: cancel the slide this step, as far as the tyre's grip allows.
-                float lateral = -across * (Mass / 4f) / dt;
-                float grip = (handbrake && !front ? HandbrakeGrip : Grip) * load;
-                var force = wheelForward * drive + wheelRight * lateral;
+                float push = front ? 0f : drive * 0.5f;
+                if (locked)
+                    push = -along * share;                             // the tyre doesn't turn: it scrubs
+                else if (brake > 0f)
+                    push += Mathf.Clamp(-along * share, -1f, 1f) * BrakeForce * (front ? 0.3f : 0.2f) * brake;
+                push -= along * RollingDrag;
+                float side = -across * share * 0.8f;
+                var force = wheelForward * push + wheelRight * side;
                 if (force.magnitude > grip)
                     force = force.normalized * grip;
                 body.AddForceAtPosition(force, hit.point);
+                if (pushUnder)
+                    under.AddForceAtPosition(-force, hit.point);
 
-                if (car.Wheels[i] != null)
-                {
-                    car.Wheels[i].position = origin + down * length;
-                    car.Spin[i] += along / WheelRadius * Mathf.Rad2Deg * dt * (handbrake && !front ? 0f : 1f);
-                }
+                if (!locked)
+                    car.Spin[i] += along / WheelRadius * Mathf.Rad2Deg * dt;
             }
 
-            // Air drag, so it tops out and coasts down rather than rolling for ever.
+            // Anti-roll bars: the outside spring of a corner takes some of the inside one's load, so it leans
+            // rather than tipping.
+            AntiRollBar(car, 0, 1, free);
+            AntiRollBar(car, 2, 3, free);
+
             var v = body.velocity;
             body.AddForce(-v * v.magnitude * AirDrag);
+        }
+
+        private static void AntiRollBar(Car car, int left, int right, float free)
+        {
+            float leftLength = float.IsNaN(car.Length[left]) ? free : car.Length[left];
+            float rightLength = float.IsNaN(car.Length[right]) ? free : car.Length[right];
+            float force = (leftLength - rightLength) * AntiRoll;
+            var t = car.Root.transform;
+            if (car.Grounded[left])
+                car.Body.AddForceAtPosition(-t.up * force, t.TransformPoint(Axles[left]));
+            if (car.Grounded[right])
+                car.Body.AddForceAtPosition(t.up * force, t.TransformPoint(Axles[right]));
         }
 
         private static bool CastWheel(Car car, Vector3 origin, Vector3 direction, float length, out RaycastHit best)
         {
             best = default;
-            int count = Physics.RaycastNonAlloc(origin, direction, Hits, length, Layers.Gameplay, QueryTriggerInteraction.Ignore);
+            int count = Physics.RaycastNonAlloc(origin, direction, Hits, length, Ground, QueryTriggerInteraction.Ignore);
             float nearest = float.MaxValue;
             bool found = false;
             for (int i = 0; i < count; i++)
             {
                 var hit = Hits[i];
-                if (hit.collider == null || hit.rigidbody == car.Body || IsPlayer(hit.collider))
+                var collider = hit.collider;
+                if (collider == null || hit.distance >= nearest || IsMine(car, collider))
                     continue;
-                if (hit.distance < nearest)
-                {
-                    nearest = hit.distance;
-                    best = hit;
-                    found = true;
-                }
+                nearest = hit.distance;
+                best = hit;
+                found = true;
             }
             return found;
         }
 
-        private static void SpinWheels(Car car)
+        private static bool IsMine(Car car, Collider collider)
+        {
+            foreach (var part in car.Colliders)
+                if (part != null && part.Pointer == collider.Pointer)
+                    return true;
+            foreach (var part in _playerColliders)
+                if (part != null && part.Pointer == collider.Pointer)
+                    return true;
+            return false;
+        }
+
+        private static void PlaceWheelModels(Car car)
         {
             var t = car.Root.transform;
             for (int i = 0; i < 4; i++)
             {
-                var wheel = car.Wheels[i];
-                if (wheel == null)
+                var model = car.Models[i];
+                if (model == null)
                     continue;
-                if (!car.Grounded[i])
-                    wheel.position = Vector3.Lerp(wheel.position, t.TransformPoint(WheelMounts[i]) - t.up * SpringTravel, Time.deltaTime * 10f);
-                float steer = i < 2 ? car.Steer : 0f;
-                wheel.rotation = t.rotation * Quaternion.Euler(0f, steer, 0f) * Quaternion.Euler(car.Spin[i], 0f, 0f);
+                float length = float.IsNaN(car.Length[i]) ? MountHeight : car.Length[i];
+                model.position = t.TransformPoint(Axles[i] + Vector3.up * (MountHeight - length));
+                model.rotation = t.rotation * Quaternion.Euler(0f, i < 2 ? car.Steer : 0f, 0f) * Quaternion.Euler(car.Spin[i], 0f, 0f);
             }
         }
 
@@ -328,7 +421,7 @@ namespace BunchAStuff
 
         // ------------------------------------------------------------ people it hits
 
-        // The car's physics already shoves people as hard as a car would. This only marks them for it: bruises where
+        // The physics already shoves people as hard as a car would. This only marks them for it: bruises where
         // they were struck, and broken bones, knock-outs and open wounds from the harder hits.
         private static void HurtWhatItHits(Car car)
         {
@@ -336,7 +429,7 @@ namespace BunchAStuff
             if (body.velocity.sqrMagnitude < 9f)
                 return;
             var t = car.Root.transform;
-            int count = Physics.OverlapBoxNonAlloc(t.TransformPoint(new Vector3(0f, 0.75f, 0f)), new Vector3(1.05f, 0.75f, 2.25f),
+            int count = Physics.OverlapBoxNonAlloc(t.TransformPoint(new Vector3(0f, 0.75f, 0f)), new Vector3(1f, 0.75f, 2.2f),
                 Touching, t.rotation, Layers.Puppet, QueryTriggerInteraction.Ignore);
             float now = Time.time;
             for (int i = 0; i < count; i++)
@@ -351,8 +444,7 @@ namespace BunchAStuff
                 var limbBody = limb.GetRigidbody();
                 var point = collider.ClosestPoint(body.worldCenterOfMass);
                 var closing = body.GetPointVelocity(point) - (limbBody.Exists() ? limbBody.velocity : Vector3.zero);
-                var away = point - body.worldCenterOfMass;
-                float speed = Vector3.Dot(closing, away.normalized);
+                float speed = Vector3.Dot(closing, (point - body.worldCenterOfMass).normalized);
                 if (speed < 3f)
                     continue;
                 car.LastHurt[limb.Pointer] = now;
@@ -365,9 +457,8 @@ namespace BunchAStuff
         private static void Struck(AbstractLimb limb, AbstractCreature creature, Collider collider, Vector3 point, Vector3 direction,
             float speed, bool driving)
         {
-            float force = Mathf.Clamp(speed / 9f, 0.2f, 3f);
             Bruises.Add(limb, point, -direction, Mathf.Clamp01(speed / 10f));
-            Injuries.Hit(limb, point, direction, force);
+            Injuries.Hit(limb, point, direction, Mathf.Clamp(speed / 9f, 0.2f, 3f));
             if (speed > 9f && Injuries.Breakable(limb) && Random.value < Mathf.InverseLerp(9f, 20f, speed))
                 Injuries.BreakNow(limb);
             if (speed > 8f && creature.IsLiving() && Random.value < Mathf.InverseLerp(8f, 18f, speed))
@@ -388,8 +479,8 @@ namespace BunchAStuff
         private static void TryGetIn()
         {
             Car pick = null;
-            if (LocalPlayer.Raycast(out var hit, EnterRange + 3f))
-                pick = All.Find(c => c.Body == hit.rigidbody);
+            if (LocalPlayer.Raycast(out var hit, EnterRange + 4f))
+                pick = All.Find(c => hit.rigidbody != null && c.Body.Pointer == hit.rigidbody.Pointer);
             if (pick == null)
             {
                 float nearest = EnterRange;
@@ -404,10 +495,15 @@ namespace BunchAStuff
                 }
             }
             if (pick == null)
+            {
+                Notifications.Show("Get closer to a car, or look at it, to get in.", 2f);
                 return;
+            }
             _driving = pick;
-            _lastYaw = Mathf.Atan2(pick.Root.transform.forward.x, pick.Root.transform.forward.z) * Mathf.Rad2Deg;
+            var forward = pick.Root.transform.forward;
+            _lastYaw = Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
             IgnorePlayer(pick, true);
+            FruktLog.Debug("Car: got in");
             Notifications.Show("W/S drive · A/D steer · Space handbrake · R flip · F get out", 4f);
         }
 
@@ -419,11 +515,11 @@ namespace BunchAStuff
                 return;
             var t = car.Root.transform;
             var side = Vector3.ProjectOnPlane(-t.right, Vector3.up).normalized;
-            LocalPlayer.Teleport(t.position + side * 2.2f + Vector3.up * 1.2f);
+            LocalPlayer.Teleport(t.position + side * 2.4f + Vector3.up * 1.2f);
             IgnorePlayer(car, false);
         }
 
-        // The player's own body would bump the car it's riding behind, so the two ignore each other while driving.
+        // The player's own body would bump the car it rides behind, so the two ignore each other while driving.
         private static void IgnorePlayer(Car car, bool ignore)
         {
             if (ignore)
@@ -437,14 +533,6 @@ namespace BunchAStuff
                 if (mine != null && part != null)
                     Physics.IgnoreCollision(mine, part, ignore);
             }
-        }
-
-        private static bool IsPlayer(Collider collider)
-        {
-            foreach (var mine in _playerColliders)
-                if (mine != null && mine.Pointer == collider.Pointer)
-                    return true;
-            return false;
         }
 
         // While driving, WASD is the car's, not the player's.
@@ -485,6 +573,7 @@ namespace BunchAStuff
 
         // ------------------------------------------------------------ the model
 
+        // The body and wheel are voxel models made by Models\car.py (see its previews before changing them).
         private static GameObject Model()
         {
             var root = new GameObject("Car");
@@ -492,30 +581,29 @@ namespace BunchAStuff
             Object.DontDestroyOnLoad(root);
             var body = root.AddComponent<Rigidbody>();
             body.mass = Mass;
-            body.interpolation = RigidbodyInterpolation.Interpolate;
 
-            var model = new GameObject("Model");
-            model.transform.SetParent(root.transform, false);
-            model.transform.localScale = Vector3.one * VoxelScale;
-            var shell = CarModels.Body().Build("Car Body");
-            shell.transform.SetParent(model.transform, false);
+            var shell = Voxels.Load("car", new Vector3Int(0, 0, -52)).Build("Car Body");
+            shell.transform.SetParent(root.transform, false);
+            shell.transform.localScale = Vector3.one * VoxelScale;
             shell.SetActive(true);
 
+            var wheelVoxels = Voxels.Load("wheel", new Vector3Int(-3, -9, -9));
             for (int i = 0; i < 4; i++)
             {
+                // A holder at the wheel centre that follows the wheel collider; the model inside faces outwards.
                 var holder = new GameObject("Wheel " + i);
                 holder.transform.SetParent(root.transform, false);
-                holder.transform.localPosition = WheelMounts[i] - Vector3.up * (SpringTravel - SpringSag);
-                var wheel = CarModels.Wheel().Build("Car Wheel");
+                holder.transform.localPosition = Axles[i];
+                var wheel = wheelVoxels.Build("Car Wheel");
                 wheel.transform.SetParent(holder.transform, false);
                 wheel.transform.localScale = Vector3.one * VoxelScale;
                 wheel.transform.localRotation = i % 2 == 0 ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
                 wheel.SetActive(true);
             }
 
-            // Lower body, cabin, bumpers: boxes that follow the shape (in metres, the root's space).
-            AddBox(root, new Vector3(0f, 0.5f, 0f), new Vector3(1.85f, 0.55f, 4.2f));
-            AddBox(root, new Vector3(0f, 1.08f, -0.1f), new Vector3(1.65f, 0.62f, 2.0f));
+            // The body's shape in boxes, kept clear of the ground and the wheels (metres, the car's space).
+            AddBox(root, new Vector3(0f, 0.56f, 0f), new Vector3(1.72f, 0.68f, 4.1f));     // lower body
+            AddBox(root, new Vector3(0f, 1.17f, -0.62f), new Vector3(1.42f, 0.54f, 2.0f));  // cabin
             return root;
         }
 
@@ -524,79 +612,6 @@ namespace BunchAStuff
             var box = root.AddComponent<BoxCollider>();
             box.center = center;
             box.size = size;
-        }
-    }
-
-    /// <summary>The car's voxel models, 5 cm to a voxel once scaled: x across, y up, z forward.</summary>
-    internal static class CarModels
-    {
-        private static Color C(int rgb) => Voxels.Hex(rgb);
-
-        internal static Voxels Body()
-        {
-            var v = new Voxels()
-                .Key('R', C(0xb3141b)).Key('r', C(0x8a0f14)).Key('K', C(0x1b1c1e)).Key('G', C(0x2a3a48)).Key('g', C(0x3d5466))
-                .Key('S', C(0xa8adb3)).Key('L', C(0xfff6d8), glow: true).Key('T', C(0xe0161c), glow: true).Key('O', C(0xff9a1a), glow: true)
-                .Key('P', C(0xe9e4d6));
-            // Voxel y 0 is 0.2 m off the ground plane of the root (the model sits on the root's origin), z -42..42.
-            v.Box(0, 18, 4, 9, -42, 42, 'R');                 // lower body
-            v.Box(0, 18, 10, 14, -40, 40, 'R');               // shoulders
-            v.Box(0, 17, 15, 15, -38, 22, 'R');               // hood and boot line
-            v.Paint(0, 18, 9, 9, -42, 42, 'r');               // crease along the side
-            v.Box(0, 18, 3, 3, -40, 40, 'K');                 // sills and underside
-            // Cabin: glass all round, pillars and roof in the body colour.
-            for (int y = 16; y <= 26; y++)
-            {
-                float lean = (y - 16) / 10f;
-                int front = 18 - (int)(lean * 9f);           // the windscreen leans back
-                int back = -20 + (int)(lean * 5f);
-                int side = 16 - (int)(lean * 2f);
-                v.Box(0, side, y, y, back, front, 'G');
-            }
-            v.Box(0, 14, 27, 27, -15, 9, 'R');                // roof
-            v.Paint(0, 14, 16, 26, -1, 0, 'R');               // B pillar
-            for (int y = 16; y <= 26; y++)
-            {
-                float lean = (y - 16) / 10f;
-                int front = 18 - (int)(lean * 9f), back = -20 + (int)(lean * 5f), side = 16 - (int)(lean * 2f);
-                v.Paint(side, side, y, y, front - 1, front, 'R'); // A pillar
-                v.Paint(side, side, y, y, back, back + 1, 'R');   // C pillar
-                v.Paint(0, side - 1, y, y, front, front, 'g');    // windscreen shine
-            }
-            // Wheel arches.
-            foreach (int z in new[] { 28, -27 })
-                for (int y = 0; y <= 14; y++)
-                for (int dz = -10; dz <= 10; dz++)
-                    if ((y - 5) * (y - 5) + dz * dz <= 81)
-                        v.Carve(13, 18, y, y, z + dz, z + dz);
-            // Front: grille, headlights, indicators, bumper; back: tail lights, plate, bumper.
-            v.Box(0, 9, 7, 10, 43, 43, 'K');
-            v.Box(11, 16, 11, 13, 42, 42, 'L').Box(17, 17, 11, 12, 41, 42, 'O');
-            v.Box(0, 18, 4, 5, 43, 44, 'S');
-            v.Box(12, 17, 11, 13, -42, -42, 'T');
-            v.Box(0, 5, 7, 9, -43, -43, 'P');
-            v.Box(0, 18, 4, 5, -44, -43, 'S');
-            v.Box(17, 19, 18, 19, 12, 14, 'R');               // wing mirror
-            v.Box(16, 18, 12, 12, 4, 7, 'S');                 // door handle
-            v.MirrorX();
-            return v;
-        }
-
-        internal static Voxels Wheel()
-        {
-            // Built facing +x (the outside of a right-hand wheel), centred on the axle.
-            var v = new Voxels().Key('K', C(0x1a1a1a)).Key('k', C(0x2b2b2b)).Key('S', C(0xb9bec4)).Key('s', C(0x7d8288));
-            v.Disc(-2, 2, 0, 0, 7f, 'K');
-            v.Disc(-2, 2, 0, 0, 6f, 'k');
-            v.Disc(-1, 2, 0, 0, 4.4f, 's');
-            v.Disc(2, 2, 0, 0, 4.4f, 'S');
-            v.Disc(3, 3, 0, 0, 1.2f, 's');
-            for (int i = 0; i < 5; i++)
-            {
-                float a = i * Mathf.PI * 2f / 5f;
-                v.Clear(2, Mathf.RoundToInt(Mathf.Cos(a) * 3f), Mathf.RoundToInt(Mathf.Sin(a) * 3f));
-            }
-            return v;
         }
     }
 }

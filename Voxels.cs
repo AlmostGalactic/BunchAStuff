@@ -185,6 +185,43 @@ namespace BunchAStuff
             return this;
         }
 
+        /// <summary>
+        /// A model saved by one of the scripts in Models (embedded in the mod). The first line gives the colours
+        /// ("P8f1a1f", with "!" for one that glows); each line after is one column, "x y" then runs along z as
+        /// "start+count" and the colour letter. <paramref name="offset"/> is added to every voxel.
+        /// </summary>
+        internal static Voxels Load(string name, Vector3Int offset = default)
+        {
+            using var stream = typeof(Voxels).Assembly.GetManifestResourceStream("BunchAStuff.Models." + name + ".txt")
+                ?? throw new ArgumentException($"No model called '{name}'.");
+            using var reader = new System.IO.StreamReader(stream);
+            var v = new Voxels();
+            foreach (var colour in reader.ReadLine().Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                int rgb = Convert.ToInt32(colour.Substring(1, 6), 16);
+                v.Key(colour[0], Hex(rgb), colour.EndsWith("!"));
+            }
+            string line;
+            while ((line = reader.ReadLine()) != null)
+            {
+                var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 3)
+                    continue;
+                int x = int.Parse(parts[0]) + offset.x, y = int.Parse(parts[1]) + offset.y;
+                for (int i = 2; i < parts.Length; i++)
+                {
+                    var run = parts[i];
+                    int plus = run.IndexOf('+');
+                    int start = int.Parse(run.Substring(0, plus));
+                    int count = int.Parse(run.Substring(plus + 1, run.Length - plus - 2));
+                    char key = run[run.Length - 1];
+                    for (int z = start; z < start + count; z++)
+                        v._cells[(x, y, z + offset.z)] = key;
+                }
+            }
+            return v;
+        }
+
         /// <summary>Copies everything on the +x side onto the -x side, so a model only has to be built once.</summary>
         internal Voxels MirrorX()
         {

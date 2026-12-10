@@ -32,7 +32,7 @@ namespace BunchAStuff
         private static readonly List<string> Report = new();
         private static readonly List<GameObject> Spawned = new();
         private static int _passed, _failed;
-        private static bool _quit, _started, _clothesOnly, _demo, _duelOnly, _insideOnly, _content, _meleeOnly, _bruiseOnly, _thumb, _xmas, _blood, _gore;
+        private static bool _quit, _started, _clothesOnly, _demo, _duelOnly, _insideOnly, _content, _meleeOnly, _bruiseOnly, _thumb, _xmas, _blood, _gore, _car;
         private static string FlagPath => Path.Combine(MelonEnvironment.UserDataDirectory, "BunchAStuff.selftest");
         private static string LogPath => Path.Combine(MelonEnvironment.UserDataDirectory, "BunchAStuff.selftest.log");
 
@@ -50,6 +50,7 @@ namespace BunchAStuff
             _xmas = flag.IndexOf("xmas", StringComparison.OrdinalIgnoreCase) >= 0;
             _blood = flag.IndexOf("blood", StringComparison.OrdinalIgnoreCase) >= 0;
             _gore = flag.IndexOf("gore", StringComparison.OrdinalIgnoreCase) >= 0;
+            _car = flag.IndexOf("car", StringComparison.OrdinalIgnoreCase) >= 0;
             _content = _meleeOnly || flag.IndexOf("content", StringComparison.OrdinalIgnoreCase) >= 0;
             _duelOnly = _insideOnly || flag.IndexOf("duel", StringComparison.OrdinalIgnoreCase) >= 0;
             _demo = _duelOnly || flag.IndexOf("demo", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -214,6 +215,39 @@ namespace BunchAStuff
                 Check("Blood soaks into the clothes", Clothes.BloodStamps > 0, $"{Clothes.BloodStamps} stamps");
                 yield return Wait(2f);
                 Log("BLOOD done");
+                yield break;
+            }
+            if (_car)
+            {
+                // The car: how it looks parked, that it sits on its wheels, and a short drive into someone.
+                Creatures.DeleteAll();
+                yield return Wait(1f);
+                var ahead = Vector3.ProjectOnPlane(LocalPlayer.Forward, Vector3.up).normalized;
+                var spot = LocalPlayer.GetPointInFront(7f);
+                var car = Cars.Place(spot + Vector3.up * 0.3f, Quaternion.LookRotation(Quaternion.Euler(0f, 120f, 0f) * ahead));
+                yield return Wait(3f);
+                var parked = Cars.State(car);
+                Check("The car stands on its wheels", parked.Grounded == 4 && Mathf.Abs(parked.Height) < 0.1f,
+                    $"{parked.Grounded}/4 wheels down, body origin {parked.Height:0.00} m above the ground");
+                Log("CAR parked");
+                yield return Wait(2.5f);
+                car.transform.rotation = Quaternion.LookRotation(ahead);
+                car.GetComponent<Rigidbody>().position = spot + Vector3.up * 0.3f;
+                AbstractCreature person = null;
+                foreach (var step in SpawnHuman(spot + ahead * 22f, c => person = c))
+                    yield return step;
+                yield return Wait(1f);
+                Cars.GetIn(car);
+                Cars.TestThrottle = 1f;
+                yield return Wait(1.5f);
+                Log("CAR driving");
+                yield return Wait(2.5f);
+                var driving = Cars.State(car);
+                Check("The car drives", driving.Speed > 8f && driving.Grounded >= 3, $"{driving.Speed * 3.6f:0} km/h, {driving.Grounded}/4 wheels down");
+                Log("CAR hit");
+                yield return Wait(2f);
+                Cars.TestThrottle = float.NaN;
+                Log("CAR done");
                 yield break;
             }
             if (_xmas)
