@@ -470,7 +470,7 @@ namespace BunchAStuff
             const float life = 16f;
             Bruises.Add(chest, hit.point, hit.normal, 0.9f, life);
             Check("A knock leaves a bruise", Bruises.Count == before + 1 && Bruises.On(chest) == 1, $"{Bruises.On(chest)} on the chest");
-            Bruises.Add(chest, hit.point + Vector3.right * 0.01f, hit.normal, 0.5f);
+            Bruises.Add(chest, hit.point + Vector3.right * 0.01f, hit.normal, 0.5f, life);
             Check("A knock on a bruise makes it worse, not another one", Bruises.On(chest) == 1);
             float started = Now();
             foreach (float at in new[] { 0.6f, 2f, 4f, 6f, 8f, 10f, 12f, 14f })
@@ -906,7 +906,7 @@ namespace BunchAStuff
 
         private static IEnumerable SyringeKindTests()
         {
-            Check("All nine syringes are under Syringes", Syringes.All.Count == 9 && Syringes.All.All(k => k.Prop.Registered && k.Prop.Item?.CategoryName == "Syringes"),
+            Check("All fifteen syringes are under Syringes", Syringes.All.Count == 15 && Syringes.All.All(k => k.Prop.Registered && k.Prop.Item?.CategoryName == "Syringes"),
                 string.Join(", ", Syringes.All.Select(k => k.Name)));
             AbstractCreature person = null;
             float HeadY() => person.GetLimb(HumanoidNodeTagValue.Head)?.GetPosition().y ?? 0f;
@@ -1293,6 +1293,7 @@ namespace BunchAStuff
             int clothesFrames = Clothes.SpentFrames;
             float worst = 0f, total = 0f;
             int frames = 0;
+            Timing.Clear();
             for (float end = Now() + seconds; Now() < end;)
             {
                 yield return null;
@@ -1303,6 +1304,7 @@ namespace BunchAStuff
             int n = Math.Max(1, Clothes.SpentFrames - clothesFrames);
             Log($"{what}: {frames / Mathf.Max(0.001f, total):0} fps, average frame {total / Math.Max(1, frames) * 1000f:0.0} ms, " +
                 $"worst {worst * 1000f:0.0} ms, clothes {(Clothes.SpentMs - clothes) / n:0.00} ms a frame");
+            Log($"  by part: {Timing.Report(frames)}");
         }
 
         // ------------------------------------------------------------ helpers

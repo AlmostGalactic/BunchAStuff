@@ -141,7 +141,6 @@ namespace BunchAStuff
         private static readonly Stopwatch Clock = new();
         private static float _heldAt = -10f, _look, _stain;
         private const float RepaintStainsEvery = 0.25f;
-        private static int _turn;
 
         internal static ModTool Spawner => _spawner;
 
@@ -235,25 +234,31 @@ namespace BunchAStuff
             DressWaiting();
             Clock.Restart();
             if (Jobs.Count > 0)
-                MakeSome();
+                Timing.Run("Clothes.Make", MakeSome);
             if (Pieces.Count > 0)
-                Watch();
+                Timing.Run("Clothes.Watch", Watch);
             if ((_spread += Time.deltaTime) >= SpreadEvery)
             {
                 _spread = 0f;
-                Spread();
+                Timing.Run("Clothes.Spread", Spread);
             }
             if ((_stain += Time.deltaTime) >= RepaintStainsEvery)
             {
                 _stain = 0f;
-                foreach (var piece in Pieces)
-                {
-                    if (!piece.Stained || Clock.Elapsed.TotalMilliseconds >= BudgetMs)
-                        continue;
-                    piece.Stained = false;
-                    if (piece.Object.Exists() && piece.Filter.Exists() && piece.Filter.sharedMesh != null)
-                        piece.Filter.sharedMesh = piece.V.BuildMesh(piece.Name, piece.Filter.sharedMesh);
-                }
+                Timing.Run("Clothes.Restain", Restain);
+            }
+        }
+
+        // Pieces with new blood on them get their mesh built again, as many as fit in the time left this frame.
+        private static void Restain()
+        {
+            foreach (var piece in Pieces)
+            {
+                if (!piece.Stained || Clock.Elapsed.TotalMilliseconds >= BudgetMs)
+                    continue;
+                piece.Stained = false;
+                if (piece.Object.Exists() && piece.Filter.Exists() && piece.Filter.sharedMesh != null)
+                    piece.Filter.sharedMesh = piece.V.BuildMesh(piece.Name, piece.Filter.sharedMesh);
             }
         }
 

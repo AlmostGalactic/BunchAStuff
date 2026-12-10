@@ -400,6 +400,9 @@ namespace BunchAStuff
             var target = fighter.Target;
             bool lost = target == null || !target.IsLiving() || !Enemies(me, target) || Injuries.IsKnockedOut(target)
                         || Running.ContainsKey(target.Pointer);
+            // The other person is on their side now (they changed teams): that's the end of it, unless someone else is
+            // still there to fight.
+            bool madeUp = target != null && target.IsLiving() && !Enemies(me, target);
             if (lost || now >= fighter.Retarget)
             {
                 fighter.Retarget = now + 1.5f;
@@ -411,6 +414,11 @@ namespace BunchAStuff
                     if (target != null && Settings.FightBack && !IsFighting(target) && target.HasPuppeteer())
                         Start(target, me, out _);
                 }
+            }
+            if (target == null && madeUp)
+            {
+                Stop(me);
+                return;
             }
             if (target == null)
             {

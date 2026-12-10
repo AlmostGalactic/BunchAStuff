@@ -25,6 +25,8 @@ namespace BunchAStuff
         private readonly HashSet<(int X, int Y, int Z)> _hidden = new();
         private Func<int, int, int, bool> _hiddenWhere;
         private readonly Dictionary<char, int> _keyIndex = new();
+        // Scratch grid for BuildMesh, shared by every build (they all run on the main thread).
+        private static int[] _dense = new int[0];
         private readonly List<(Color Color, bool Glow)> _palette = new();
 
         // ------------------------------------------------------------ colours
@@ -286,10 +288,34 @@ namespace BunchAStuff
                 var min = new[] { minX, minY, minZ };
                 var max = new[] { maxX, maxY, maxZ };
                 float width = _palette.Count * Tile;
-                var hiddenWhere = _hiddenWhere;
-                bool anyHidden = _hidden.Count > 0;
                 var cell = new int[3];
-                var next = new int[3];
+
+                // A dense copy of the grid, one voxel of margin all round, so the face test below is array lookups
+                // rather than several dictionary lookups per position: each cell holds its colour (palette index + 1),
+                // 0 for empty, or -1 for empty but hidden (a face against it isn't drawn).
+                int sx = maxX - minX + 3, sy = maxY - minY + 3, sz = maxZ - minZ + 3;
+                int total = sx * sy * sz;
+                if (_dense.Length < total)
+                    _dense = new int[total];
+                var dense = _dense;
+                Array.Clear(dense, 0, total);
+                var hiddenWhere = _hiddenWhere;
+                if (_hidden.Count > 0 || hiddenWhere != null)
+                {
+                    for (int x = minX - 1; x <= maxX + 1; x++)
+                    for (int y = minY - 1; y <= maxY + 1; y++)
+                    for (int z = minZ - 1; z <= maxZ + 1; z++)
+                    {
+                        if (_hidden.Contains((x, y, z)) || (hiddenWhere != null && hiddenWhere(x, y, z)))
+                            dense[((x - minX + 1) * sy + (y - minY + 1)) * sz + (z - minZ + 1)] = -1;
+                    }
+                }
+                foreach (var pair in _cells)
+                {
+                    var (x, y, z) = pair.Key;
+                    dense[((x - minX + 1) * sy + (y - minY + 1)) * sz + (z - minZ + 1)] = _keyIndex[pair.Value] + 1;
+                }
+                var stride = new[] { sy * sz, sz, 1 };
 
                 for (int d = 0; d < 3; d++)
                 {
@@ -313,21 +339,13 @@ namespace BunchAStuff
                                 cell[d] = slice;
                                 cell[ua] = min[ua] + u;
                                 cell[va] = min[va] + v;
-                                int m = 0;
-                                if (_cells.TryGetValue((cell[0], cell[1], cell[2]), out char key))
-                                {
-                                    next[0] = cell[0];
-                                    next[1] = cell[1];
-                                    next[2] = cell[2];
-                                    next[d] += sign;
-                                    var n = (next[0], next[1], next[2]);
-                                    if (!_cells.ContainsKey(n) && !(anyHidden && _hidden.Contains(n))
-                                        && !(hiddenWhere != null && hiddenWhere(n.Item1, n.Item2, n.Item3)))
-                                    {
-                                        m = _keyIndex[key] + 1;
-                                        any = true;
-                                    }
-                                }
+                                int at = ((cell[0] - minX + 1) * sy + (cell[1] - minY + 1)) * sz + (cell[2] - minZ + 1);
+                                int m = dense[at];
+                                // A face shows where a voxel's neighbour this way is empty and not hidden.
+                                if (m > 0 && dense[at + sign * stride[d]] == 0)
+                                    any = true;
+                                else
+                                    m = 0;
                                 mask[v * lu + u] = m;
                             }
                             if (!any)

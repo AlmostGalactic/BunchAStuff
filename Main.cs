@@ -36,15 +36,15 @@ namespace BunchAStuff
 
         public override void OnUpdate()
         {
-            Guns.Update();
-            Melee.Update();
-            Grenades.Update();
-            Fights.Update();
-            Syringes.Update();
-            Bruises.Update();
-            Injuries.Update();
-            Clothes.Update();
-            Teams.Update();
+            Timing.Run("Guns", Guns.Update);
+            Timing.Run("Melee", Melee.Update);
+            Timing.Run("Grenades", Grenades.Update);
+            Timing.Run("Fights", Fights.Update);
+            Timing.Run("Syringes", Syringes.Update);
+            Timing.Run("Bruises", Bruises.Update);
+            Timing.Run("Injuries", Injuries.Update);
+            Timing.Run("Clothes", Clothes.Update);
+            Timing.Run("Teams", Teams.Update);
         }
 
         private static void Reset()

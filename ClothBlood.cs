@@ -25,7 +25,7 @@ namespace BunchAStuff
         private const float Stays = 0.2f, Dries = 0.94f;
         private const float Absorbs = 0.22f;
         private const float Smallest = 0.015f;
-        private const int MostWet = 4000;
+        private const int MostWet = 1500;
 
         private static float _spread;
 
