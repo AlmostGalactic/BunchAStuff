@@ -28,8 +28,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Voxel models made by Models\car.py. -->
-    <EmbeddedResource Include="Models\*.txt" LogicalName="BunchAStuff.Models.%(Filename).txt" />
+    <!-- MagicaVoxel models, built into the mod. -->
+    <EmbeddedResource Include="Models\*.vox" LogicalName="BunchAStuff.Models.%(Filename).vox" />
   </ItemGroup>
 
   <Target Name="CheckFruktGameDir" BeforeTargets="ResolveAssemblyReferences">

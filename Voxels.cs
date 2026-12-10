@@ -186,38 +186,78 @@ namespace BunchAStuff
         }
 
         /// <summary>
-        /// A model saved by one of the scripts in Models (embedded in the mod). The first line gives the colours
-        /// ("P8f1a1f", with "!" for one that glows); each line after is one column, "x y" then runs along z as
-        /// "start+count" and the colour letter. <paramref name="offset"/> is added to every voxel.
+        /// A MagicaVoxel model from the mod's Models folder (embedded in the mod), e.g. "car" for Models\car.vox.
+        /// MagicaVoxel's up (z) becomes y and its y becomes z (forward). The model is centred across and along;
+        /// up, it stands on y 0, or is centred too with <paramref name="centreUp"/>. Colours with MagicaVoxel's Emit
+        /// material glow.
         /// </summary>
-        internal static Voxels Load(string name, Vector3Int offset = default)
+        internal static Voxels LoadVox(string name, bool centreUp = false)
         {
-            using var stream = typeof(Voxels).Assembly.GetManifestResourceStream("BunchAStuff.Models." + name + ".txt")
+            using var stream = typeof(Voxels).Assembly.GetManifestResourceStream("BunchAStuff.Models." + name + ".vox")
                 ?? throw new ArgumentException($"No model called '{name}'.");
-            using var reader = new System.IO.StreamReader(stream);
-            var v = new Voxels();
-            foreach (var colour in reader.ReadLine().Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            using var reader = new System.IO.BinaryReader(stream);
+            if (new string(reader.ReadChars(4)) != "VOX ")
+                throw new InvalidOperationException($"'{name}.vox' isn't a MagicaVoxel file.");
+            reader.ReadInt32();                                  // version
+            reader.ReadChars(4);                                 // MAIN
+            reader.ReadInt32();
+            long end = stream.Position + 4 + reader.ReadInt32();
+
+            int sx = 0, sy = 0, sz = 0;
+            byte[] cells = null;
+            var colours = new uint[256];
+            bool haveColours = false;
+            var glow = new bool[256];
+            while (stream.Position < end)
             {
-                int rgb = Convert.ToInt32(colour.Substring(1, 6), 16);
-                v.Key(colour[0], Hex(rgb), colour.EndsWith("!"));
-            }
-            string line;
-            while ((line = reader.ReadLine()) != null)
-            {
-                var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length < 3)
-                    continue;
-                int x = int.Parse(parts[0]) + offset.x, y = int.Parse(parts[1]) + offset.y;
-                for (int i = 2; i < parts.Length; i++)
+                string id = new string(reader.ReadChars(4));
+                int size = reader.ReadInt32();
+                reader.ReadInt32();                              // children (none inside MAIN's children)
+                long next = stream.Position + size;
+                switch (id)
                 {
-                    var run = parts[i];
-                    int plus = run.IndexOf('+');
-                    int start = int.Parse(run.Substring(0, plus));
-                    int count = int.Parse(run.Substring(plus + 1, run.Length - plus - 2));
-                    char key = run[run.Length - 1];
-                    for (int z = start; z < start + count; z++)
-                        v._cells[(x, y, z + offset.z)] = key;
+                    case "SIZE" when cells == null:
+                        sx = reader.ReadInt32(); sy = reader.ReadInt32(); sz = reader.ReadInt32();
+                        break;
+                    case "XYZI" when cells == null:
+                        cells = reader.ReadBytes(reader.ReadInt32() * 4);
+                        break;
+                    case "RGBA":
+                        for (int i = 0; i < 256; i++)
+                            colours[(i + 1) & 255] = reader.ReadUInt32();
+                        haveColours = true;
+                        break;
+                    case "MATL":
+                        int material = reader.ReadInt32();
+                        int pairs = reader.ReadInt32();
+                        for (int i = 0; i < pairs; i++)
+                        {
+                            string key = new string(reader.ReadChars(reader.ReadInt32()));
+                            string value = new string(reader.ReadChars(reader.ReadInt32()));
+                            if (key == "_type" && value == "_emit" && material is > 0 and < 256)
+                                glow[material] = true;
+                        }
+                        break;
                 }
+                stream.Position = next;
+            }
+            if (cells == null)
+                throw new InvalidOperationException($"'{name}.vox' has no voxels.");
+            if (!haveColours)
+                throw new InvalidOperationException($"'{name}.vox' has no palette of its own; save it with one.");
+
+            var v = new Voxels();
+            int ox = -(sx / 2), oz = -(sy / 2), oy = centreUp ? -(sz / 2) : 0;
+            for (int i = 0; i < cells.Length; i += 4)
+            {
+                int index = cells[i + 3];
+                char key = (char)(0x100 + index);
+                if (!v._keyIndex.ContainsKey(key))
+                {
+                    uint c = colours[index];
+                    v.Key(key, new Color((c & 255) / 255f, ((c >> 8) & 255) / 255f, ((c >> 16) & 255) / 255f), glow[index]);
+                }
+                v._cells[(cells[i] + ox, cells[i + 2] + oy, cells[i + 1] + oz)] = key;
             }
             return v;
         }

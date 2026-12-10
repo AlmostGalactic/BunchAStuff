@@ -564,7 +564,8 @@ namespace BunchAStuff
 
         // ------------------------------------------------------------ the model
 
-        // The body and wheel are voxel models made by Models\car.py (see its previews before changing them).
+        // The body and the wheel are MagicaVoxel models, Models\car.vox and Models\wheel.vox, 4 cm to a voxel. The
+        // body faces +y in MagicaVoxel and stands on its floor; the wheel's outside faces +x, centred on its axle.
         private static GameObject Model()
         {
             var root = new GameObject("Car");
@@ -573,12 +574,12 @@ namespace BunchAStuff
             var body = root.AddComponent<Rigidbody>();
             body.mass = Mass;
 
-            var shell = Voxels.Load("car", new Vector3Int(0, 0, -52)).Build("Car Body");
+            var shell = Voxels.LoadVox("car").Build("Car Body");
             shell.transform.SetParent(root.transform, false);
             shell.transform.localScale = Vector3.one * VoxelScale;
             shell.SetActive(true);
 
-            var wheelVoxels = Voxels.Load("wheel", new Vector3Int(-3, -9, -9));
+            var wheelVoxels = Voxels.LoadVox("wheel", centreUp: true);
             for (int i = 0; i < 4; i++)
             {
                 // A holder at the wheel centre that follows the wheel collider; the model inside faces outwards.
