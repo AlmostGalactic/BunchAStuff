@@ -28,6 +28,7 @@ namespace BunchAStuff
             Injuries.CreateMenu();
             Clothes.Create();
             Gore.Create();
+            Cars.Create();
             Page.Create();
             GameEvents.SandboxReady += _ => Reset();
             GameEvents.SandboxExited += Reset;
@@ -46,7 +47,12 @@ namespace BunchAStuff
             Timing.Run("Clothes", Clothes.Update);
             Timing.Run("Gore", Gore.Update);
             Timing.Run("Teams", Teams.Update);
+            Timing.Run("Cars", Cars.Update);
         }
+
+        public override void OnFixedUpdate() => Cars.FixedUpdate();
+
+        public override void OnLateUpdate() => Cars.LateUpdate();
 
         private static void Reset()
         {
@@ -57,6 +63,7 @@ namespace BunchAStuff
             Bruises.Reset();
             Injuries.Reset();
             Clothes.Reset();
+            Cars.Reset();
             Teams.ClearMembers();
         }
     }

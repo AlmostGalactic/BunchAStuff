@@ -21,6 +21,9 @@ namespace BunchAStuff
         private static MelonPreferences_Entry<string> _throwKey;
         private static KeyBind _throwBind;
         private static string _throwBindText;
+        private static MelonPreferences_Entry<string> _carKey;
+        private static KeyBind _carBind;
+        private static string _carBindText;
         private static MelonPreferences_Entry<bool> _bruising;
         private static MelonPreferences_Entry<float> _bruiseSeconds;
         private static MelonPreferences_Entry<bool> _injuries;
@@ -42,6 +45,8 @@ namespace BunchAStuff
                 "Someone who gets picked on in a fight starts fighting too.");
             _throwKey = _prefs.CreateEntry("ThrowSyringeKey", "G", "Throw syringe key",
                 "Throws the syringe you're holding with the cursor, needle first, at whatever you're aiming at.");
+            _carKey = _prefs.CreateEntry("CarKey", "F", "Get in / out of a car key",
+                "Gets in the car you're looking at, or near, and out of the one you're driving.");
             _bruising = _prefs.CreateEntry("Bruising", true, "Bruises",
                 "People bruise where they're punched or hit something hard.");
             _bruiseSeconds = _prefs.CreateEntry("BruiseMinutes", 20f, "Bruises last (minutes)",
@@ -67,18 +72,20 @@ namespace BunchAStuff
         internal static bool BloodInside => _bloodInside.Value;
 
         /// <summary>The key that throws a held syringe (none if it's been cleared).</summary>
-        internal static KeyBind ThrowKey
+        internal static KeyBind ThrowKey => Parsed(_throwKey, ref _throwBindText, ref _throwBind);
+
+        /// <summary>The key that gets in and out of a car (none if it's been cleared).</summary>
+        internal static KeyBind CarKey => Parsed(_carKey, ref _carBindText, ref _carBind);
+
+        private static KeyBind Parsed(MelonPreferences_Entry<string> entry, ref string seen, ref KeyBind bind)
         {
-            get
+            var text = entry.Value ?? string.Empty;
+            if (text != seen)
             {
-                var text = _throwKey.Value ?? string.Empty;
-                if (text != _throwBindText)
-                {
-                    _throwBindText = text;
-                    _throwBind = KeyBind.TryParse(text, out var bind) ? bind : null;
-                }
-                return _throwBind;
+                seen = text;
+                bind = KeyBind.TryParse(text, out var parsed) ? parsed : null;
             }
+            return bind;
         }
         internal static float BruiseSeconds => Mathf.Max(1f, _bruiseSeconds.Value) * 60f;
         internal static bool ShowTeamTags => _showTeamTags.Value;
