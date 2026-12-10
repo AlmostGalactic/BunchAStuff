@@ -39,9 +39,9 @@ namespace BunchAStuff
         private const float Bump = 0.13f;                     // travel from rest up to the bump stop
         private const float Droop = 0.12f;                    // travel from rest down to hanging free
         private const float DampingRatio = 0.32f;
-        private const float DriveForce = 6800f;               // at the rear tyres together, from standstill
+        private const float DriveForce = 12500f;              // all four tyres together, from standstill (0-100 in ~3.5 s)
         private const float BrakeForce = 11000f;              // all four tyres together
-        private const float TopSpeed = 38f;                   // about 135 km/h
+        private const float TopSpeed = 45f;                   // about 160 km/h
         private const float ReverseSpeed = 9f;
         private const float Grip = 1.05f;                     // tyre friction: force per unit of load
         private const float HandbrakeGrip = 0.45f;            // the rear tyres with the handbrake on: they slide
@@ -82,7 +82,7 @@ namespace BunchAStuff
         private static readonly Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<Collider> Touching = new(64);
         private static Car _driving;
         private static ModProp _prop;
-        private static float _lastYaw, _nextLog;
+        private static float _nextLog;
         private static Collider[] _playerColliders = new Collider[0];
         private static float _throttle, _steerInput;
         private static bool _handbrake;
@@ -102,7 +102,6 @@ namespace BunchAStuff
             if (car == null)
                 return;
             _driving = car;
-            _lastYaw = Mathf.Atan2(copy.transform.forward.x, copy.transform.forward.z) * Mathf.Rad2Deg;
             IgnorePlayer(car, true);
         }
 
@@ -126,7 +125,7 @@ namespace BunchAStuff
             _prop.WithCategory("Vehicles");
             _prop.WithDescription("A red hatchback. Look at it and press F to get in. W/S drive, A/D steer, Space handbrake, R flips it back over, F gets out.")
                 .WithCard("Weight", "1300 kg")
-                .WithCard("Top speed", "135 km/h");
+                .WithCard("Top speed", "160 km/h");
             _prop.OnPlaced(Track);
             PatchMovement();
         }
@@ -201,36 +200,29 @@ namespace BunchAStuff
                 PlaceWheelModels(car);
         }
 
-        /// <summary>Keeps the player with the car: the view rides behind it and turns with it.</summary>
+        private const float CameraDistance = 4.6f;
+        private const float CameraFocusHeight = 1.9f;          // the point the view circles: above the roof
+
+        /// <summary>
+        /// Keeps the view on the car: it circles a point above the car's middle as the player moves the mouse, and
+        /// it doesn't turn when the car does.
+        /// </summary>
         internal static void LateUpdate()
         {
             if (_driving == null || !_driving.Root.Exists())
                 return;
             var t = _driving.Root.transform;
-            var flatForward = Vector3.ProjectOnPlane(t.forward, Vector3.up);
-            if (flatForward.sqrMagnitude < 0.01f)
-                flatForward = Vector3.ProjectOnPlane(t.up, Vector3.up);
-            flatForward.Normalize();
-            LocalPlayer.Teleport(t.position + Vector3.up * 2.1f - flatForward * 6f);
-
-            // Turn the view with the car, so steering doesn't leave the player looking sideways.
-            float yaw = Mathf.Atan2(flatForward.x, flatForward.z) * Mathf.Rad2Deg;
-            float delta = Mathf.DeltaAngle(_lastYaw, yaw);
-            _lastYaw = yaw;
-            try
-            {
-                var panTilt = LocalPlayer.CameraService?.PanTilt;
-                if (panTilt != null && Mathf.Abs(delta) < 45f)
-                {
-                    var pan = panTilt.PanAxis;
-                    pan.Value += delta;
-                    panTilt.PanAxis = pan;
-                }
-            }
-            catch (Exception e)
-            {
-                FruktLog.Debug("Car camera turn failed: " + e.Message);
-            }
+            var focus = t.position + Vector3.up * CameraFocusHeight;
+            var look = LocalPlayer.Forward;
+            float distance = CameraDistance;
+            // Pulled in rather than put inside a wall or under the ground.
+            if (Physics.Raycast(focus, -look, out var blocked, distance, Ground, QueryTriggerInteraction.Ignore) && !IsMine(_driving, blocked.collider))
+                distance = Mathf.Max(1f, blocked.distance - 0.3f);
+            var camera = focus - look * distance;
+            camera.y = Mathf.Max(camera.y, t.position.y + 0.5f);
+            // The player's body is moved, so where its camera ends up is wherever the body is plus the eye offset.
+            var eyes = LocalPlayer.CameraPosition - LocalPlayer.Position;
+            LocalPlayer.Teleport(camera - eyes);
         }
 
         internal static void FixedUpdate()
@@ -322,7 +314,8 @@ namespace BunchAStuff
                 float grip = (locked ? HandbrakeGrip : Grip) * load;
                 float share = Mass / 4f / dt;                          // force that stops this corner in one step
 
-                float push = front ? 0f : drive * 0.5f;
+                // All-wheel drive: the rear-wheel-drive car couldn't put more power down than its back tyres grip.
+                float push = drive * 0.25f;
                 if (locked)
                     push = -along * share;                             // the tyre doesn't turn: it scrubs
                 else if (brake > 0f)
@@ -500,8 +493,6 @@ namespace BunchAStuff
                 return;
             }
             _driving = pick;
-            var forward = pick.Root.transform.forward;
-            _lastYaw = Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
             IgnorePlayer(pick, true);
             FruktLog.Debug("Car: got in");
             Notifications.Show("W/S drive · A/D steer · Space handbrake · R flip · F get out", 4f);

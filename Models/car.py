@@ -127,24 +127,25 @@ for xi, yi, zi in cells():
         roof_skin = yi >= t - 1.2 and 12 <= zi <= 58
         if roof_skin:
             continue
-        if 11 <= zi <= 60 and side and yi <= t - 1.5:
-            # side windows; B pillar in black, C pillar in paint
-            if 37 <= zi <= 39:
-                paint(xi, yi, zi, 'K')
-            elif zi <= 13:
-                continue
+        # Every voxel round the glass is either glass or black trim (pillars, frames): nothing left in paint,
+        # which showed as red specks along the pillars.
+        if 58 <= zi <= 75:
+            if (up or front) and ax <= half_width(zi, yi) - 2.0:
+                paint(xi, yi, zi, 'g' if 4 <= (ax + zi) % 26 <= 6 else 'G')   # windscreen
             else:
-                paint(xi, yi, zi, 'g' if 5 <= (zi + yi) % 30 <= 7 else 'G')
+                paint(xi, yi, zi, 'K')                                         # A pillars
             continue
-        if 58 <= zi <= 75 and (up or front) and ax <= half_width(zi, yi) - 1.6:
-            paint(xi, yi, zi, 'g' if 4 <= (ax + zi) % 26 <= 6 else 'G')   # windscreen
+        if zi <= 11 and yi >= 22:
+            if (rear or up) and ax <= half_width(zi, yi) - 2.4:
+                paint(xi, yi, zi, 'g' if (ax + yi) % 23 == 3 else 'G')         # rear hatch glass
+            else:
+                paint(xi, yi, zi, 'K')
             continue
-        if zi <= 11 and (rear or up) and yi >= 22 and ax <= half_width(zi, yi) - 2.4:
-            paint(xi, yi, zi, 'g' if (ax + yi) % 23 == 3 else 'G')             # rear hatch glass
+        if 14 <= zi <= 57 and side and yi <= t - 1.5 and not 37 <= zi <= 39:
+            paint(xi, yi, zi, 'g' if 5 <= (zi + yi) % 30 <= 7 else 'G')       # side windows
             continue
-        if 58 <= zi <= 75 and side:
-            paint(xi, yi, zi, 'K')                                             # A pillar trim
-            continue
+        paint(xi, yi, zi, 'K')                                                 # B and C pillars, frames
+        continue
     # window surround line just under the glass
     if side and abs(yi - b) < 0.6 and 11 <= zi <= 60:
         paint(xi, yi, zi, 'K')
