@@ -51,7 +51,7 @@ namespace BunchAStuff
         private static readonly Kind Hatchback = new()
         {
             Name = "Car", Body = "car", Wheel = "wheel",
-            Description = "A red hatchback. Right-click it and pick Drive, or look at it and press F. W/S drive, A/D steer, Space handbrake, R flips it back over, F gets out.",
+            Description = "A red hatchback. Right-click it and pick Drive to send it off on its own, or look at it and press F to get in. W/S drive, A/D steer, Space handbrake, R flips it back over, F gets out.",
             Cards = new[] { ("Weight", "1300 kg"), ("Top speed", "160 km/h") },
             Mass = 1300f, WheelRadius = 0.335f, DriveForce = 12500f, TopSpeed = 45f, CameraDistance = 4.6f, CameraHeight = 1.9f,
             CentreOfMass = new Vector3(0f, 0.45f, 0.05f), HalfSize = new Vector3(1f, 0.75f, 2.2f),
@@ -66,7 +66,7 @@ namespace BunchAStuff
         private static readonly Kind Pickup = new()
         {
             Name = "Pickup Truck", Body = "truck", Wheel = "truck_wheel",
-            Description = "A crew-cab pickup with an open bed: throw someone in the back. Right-click it to drive or open the tailgate, or look at it and press F. W/S drive, A/D steer, Space handbrake, R flips it back over, F gets out.",
+            Description = "A crew-cab pickup with an open bed: throw someone in the back. Right-click it to send it driving off on its own or open the tailgate, or look at it and press F to get in. W/S drive, A/D steer, Space handbrake, R flips it back over, F gets out.",
             Cards = new[] { ("Weight", "2300 kg"), ("Top speed", "150 km/h") },
             Mass = 2300f, WheelRadius = 0.42f, DriveForce = 19000f, TopSpeed = 42f, CameraDistance = 5.8f, CameraHeight = 2.5f,
             CentreOfMass = new Vector3(0f, 0.7f, 0.3f), HalfSize = new Vector3(1.05f, 0.95f, 2.7f),
@@ -117,6 +117,7 @@ namespace BunchAStuff
             internal readonly Dictionary<IntPtr, float> LastHurt = new();
             internal Transform Gate;                           // the tailgate's hinge, for vehicles with one
             internal bool GateOpen;
+            internal bool AutoDrive;                           // driving itself, nobody at the wheel
             internal float GateAngle;
             internal int GroundedCount => Grounded.Count(g => g);
         }
@@ -185,7 +186,9 @@ namespace BunchAStuff
                 kind.Prop = prop;
             }
             // Right-click menu on a placed vehicle.
-            ContextMenus.AddAction(ContextMenuTarget.Prop, "Drive", context => GetIn(context.GameObject),
+            // Drive: it sets off by itself, straight ahead with its foot down, until Stop.
+            ContextMenus.AddAction(ContextMenuTarget.Prop, context => Find(context.GameObject)?.AutoDrive == true ? "Stop" : "Drive",
+                context => { var car = Find(context.GameObject); if (car != null) car.AutoDrive = !car.AutoDrive; },
                 context => Find(context.GameObject) != null && _driving?.Root.Pointer != context.GameObject.Pointer);
             ContextMenus.AddAction(ContextMenuTarget.Prop, context => Find(context.GameObject)?.GateOpen == true ? "Close tailgate" : "Open tailgate",
                 context => { var car = Find(context.GameObject); if (car != null) car.GateOpen = !car.GateOpen; },
@@ -296,7 +299,7 @@ namespace BunchAStuff
                 if (!car.Root.Exists() || car.Body.isKinematic)
                     continue;
                 bool mine = car == _driving;
-                Drive(car, mine ? _throttle : 0f, mine ? _steerInput : 0f, mine && _handbrake, parked: !mine);
+                Drive(car, mine ? _throttle : car.AutoDrive ? 1f : 0f, mine ? _steerInput : 0f, mine && _handbrake, parked: !mine && !car.AutoDrive);
                 HurtWhatItHits(car);
             }
         }
@@ -582,6 +585,7 @@ namespace BunchAStuff
             if (_driving != null)
                 GetOut();
             _driving = car;
+            car.AutoDrive = false;                             // the player takes the wheel
             IgnorePlayer(car, true);
             FruktLog.Debug($"{car.Kind.Name}: got in");
             Notifications.Show("W/S drive · A/D steer · Space handbrake · R flip · F get out", 4f);
