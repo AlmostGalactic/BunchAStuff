@@ -32,7 +32,7 @@ namespace BunchAStuff
         private static readonly List<string> Report = new();
         private static readonly List<GameObject> Spawned = new();
         private static int _passed, _failed;
-        private static bool _quit, _started, _clothesOnly, _demo, _duelOnly, _insideOnly, _content, _meleeOnly, _bruiseOnly, _thumb, _xmas, _blood, _gore, _car;
+        private static bool _quit, _started, _clothesOnly, _demo, _duelOnly, _insideOnly, _content, _meleeOnly, _bruiseOnly, _thumb, _xmas, _blood, _gore, _car, _truck;
         private static string FlagPath => Path.Combine(MelonEnvironment.UserDataDirectory, "BunchAStuff.selftest");
         private static string LogPath => Path.Combine(MelonEnvironment.UserDataDirectory, "BunchAStuff.selftest.log");
 
@@ -50,7 +50,8 @@ namespace BunchAStuff
             _xmas = flag.IndexOf("xmas", StringComparison.OrdinalIgnoreCase) >= 0;
             _blood = flag.IndexOf("blood", StringComparison.OrdinalIgnoreCase) >= 0;
             _gore = flag.IndexOf("gore", StringComparison.OrdinalIgnoreCase) >= 0;
-            _car = flag.IndexOf("car", StringComparison.OrdinalIgnoreCase) >= 0;
+            _truck = flag.IndexOf("truck", StringComparison.OrdinalIgnoreCase) >= 0;
+            _car = _truck || flag.IndexOf("car", StringComparison.OrdinalIgnoreCase) >= 0;
             _content = _meleeOnly || flag.IndexOf("content", StringComparison.OrdinalIgnoreCase) >= 0;
             _duelOnly = _insideOnly || flag.IndexOf("duel", StringComparison.OrdinalIgnoreCase) >= 0;
             _demo = _duelOnly || flag.IndexOf("demo", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -224,7 +225,7 @@ namespace BunchAStuff
                 yield return Wait(1f);
                 var ahead = Vector3.ProjectOnPlane(LocalPlayer.Forward, Vector3.up).normalized;
                 var spot = LocalPlayer.GetPointInFront(7f);
-                var car = Cars.Place(spot + Vector3.up * 0.3f, Quaternion.LookRotation(Quaternion.Euler(0f, 120f, 0f) * ahead));
+                var car = Cars.Place(spot + Vector3.up * 0.3f, Quaternion.LookRotation(Quaternion.Euler(0f, 120f, 0f) * ahead), _truck);
                 yield return Wait(3f);
                 var parked = Cars.State(car);
                 Check("The car stands on its wheels", parked.Grounded == 4 && Mathf.Abs(parked.Height) < 0.1f,
