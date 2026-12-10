@@ -146,6 +146,26 @@ namespace BunchAStuff
                     yield return Wait(wait);
                     Log("GORE " + label);
                 }
+                // The same again after changing map, which is when wounds went wrong for a player.
+                World.LoadMap(MapID.Flatland);
+                for (float end = Now() + 30f; Now() < end && !(GameState.InSandbox && GameState.CurrentMap == MapID.Flatland); )
+                    yield return null;
+                yield return Wait(3f);
+                Creatures.DeleteAll();
+                yield return Wait(1f);
+                foreach (var step in SpawnHuman(LocalPlayer.GetPointInFront(1.8f), c => person = c))
+                    yield return step;
+                Hang(person, 1.4f);
+                yield return Wait(1.5f);
+                chest = person.GetLimb(HumanoidNodeTagValue.Spine);
+                muzzle = chest.GetPosition() - LocalPlayer.Forward;
+                for (int i = 0; i < 10; i++)
+                    FruktSharedLibrary.Combat.Bullets.Launch(muzzle, FruktSharedLibrary.Combat.Bullets.Spread(LocalPlayer.Forward, 3f), FruktSharedLibrary.Combat.Bullets.Caliber.Pellet);
+                foreach (var (label, wait) in new[] { ("m1", 1f), ("m15", 14f) })
+                {
+                    yield return Wait(wait);
+                    Log("GORE " + label);
+                }
                 yield return Wait(2f);
                 Log("GORE done");
                 yield break;

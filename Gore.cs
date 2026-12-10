@@ -27,7 +27,9 @@ namespace BunchAStuff
         private const int MostStampsAtOnce = 40;
         // A wound stays wet this long while its owner bleeds, painted again this often.
         private const float WetFor = 25f, WetEvery = 2.5f;
-        private const int MostWounds = 300;
+        private const int MostWounds = 80;
+        // Fewer voxels than this is a dent from a punch or a knock, not an open wound: coated, but not kept wet.
+        private const int OpenWound = 6;
 
         private sealed class Wound
         {
@@ -44,6 +46,7 @@ namespace BunchAStuff
         private static Il2CppSystem.Nullable<Color> _bloodTint;
         private static float _bloodSpacing, _bloodPixelation;
         private static Texture2D _fallbackShape;
+        private static readonly HashSet<string> OtherPaint = new();
 
         internal static void Create()
         {
@@ -59,7 +62,7 @@ namespace BunchAStuff
                 FruktLog.Warning("Blood can't go inside bodies: " + e.Message);
             }
             GameEvents.FleshLost += FleshLost;
-            GameEvents.SandboxExited += Wounds.Clear;
+            GameEvents.SandboxExited += Forget;
         }
 
         private static void Stamping(ref PaintMode mode)
@@ -73,18 +76,62 @@ namespace BunchAStuff
         private static void Stamped(VoxelMeshPaintModule __instance, Vector3 worldPosition, Vector3 worldNormal, Texture2D coloredShape,
             float radius, float opacity, float rotationDegrees, Il2CppSystem.Nullable<Color> tint, float minAnchorSpacing, float pixelation)
         {
-            if (Ours || radius <= 0f || worldNormal.sqrMagnitude < 0.01f)
+            if (Ours || radius <= 0f || worldNormal.sqrMagnitude < 0.01f || coloredShape == null)
                 return;
-            if (_bloodShape == null && coloredShape != null)
+            // Not everything painted on a body is blood (healing, other mods' marks): only red paint is followed in,
+            // and only red paint is remembered as the blood to paint wounds with.
+            if (!IsBlood(coloredShape, tint))
+            {
+                if (OtherPaint.Add(coloredShape.name ?? "?"))
+                    FruktLog.Debug($"Gore: leaving other paint alone: '{coloredShape.name}', tint {(tint.HasValue ? tint.Value.ToString() : "none")}");
+                return;
+            }
+            if (!Usable(_bloodShape))
             {
                 _bloodShape = coloredShape;
                 _bloodTint = tint;
                 _bloodSpacing = minAnchorSpacing;
                 _bloodPixelation = pixelation;
+                FruktLog.Debug($"Gore: painting wounds with '{coloredShape.name}', tint {(tint.HasValue ? tint.Value.ToString() : "none")}");
             }
             if (!Settings.BloodInside)
                 return;
-            Stamp(__instance, worldPosition - worldNormal.normalized * radius * Inward, worldNormal, radius * Wider, opacity, rotationDegrees);
+            // The same paint as the game's own stamp, further in and wider.
+            Ours = true;
+            try
+            {
+                __instance.TryStamp(worldPosition - worldNormal.normalized * radius * Inward, worldNormal, coloredShape, radius * Wider, opacity,
+                    PaintMode.Full, rotationDegrees, tint, minAnchorSpacing, pixelation);
+            }
+            catch (Exception e)
+            {
+                FruktLog.Debug("Blood couldn't go into a wound: " + e.Message);
+            }
+            finally
+            {
+                Ours = false;
+            }
+        }
+
+        // Blood is red: a red tint, or (with no tint) a shape the game named for blood.
+        private static bool IsBlood(Texture2D shape, Il2CppSystem.Nullable<Color> tint)
+        {
+            if (tint.HasValue)
+            {
+                var c = tint.Value;
+                return c.r > 0.2f && c.r > c.g * 1.8f && c.r > c.b * 1.8f;
+            }
+            string name = shape.name ?? string.Empty;
+            return name.IndexOf("blood", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        // A texture from an earlier map may have been unloaded with it.
+        private static bool Usable(Texture2D texture) => texture != null && !texture.WasCollected && texture.Exists();
+
+        private static void Forget()
+        {
+            Wounds.Clear();
+            _bloodShape = null;
         }
 
         // ------------------------------------------------------------ wounds
@@ -116,7 +163,8 @@ namespace BunchAStuff
                 var outward = at - centre;
                 var normal = outward.sqrMagnitude > 1e-6f ? outward.normalized : Vector3.up;
                 Coat(at, normal, radius, 0.95f);
-                Remember(loss.Limb, at, normal, radius);
+                if (group.Count >= OpenWound)
+                    Remember(loss.Limb, at, normal, radius);
             }
         }
 
@@ -163,14 +211,15 @@ namespace BunchAStuff
             for (int i = Wounds.Count - 1; i >= 0; i--)
             {
                 var wound = Wounds[i];
+                // Only wounds that are due are looked at: asking the game about a body costs something.
+                if (now < wound.Next && now < wound.Until)
+                    continue;
                 var creature = wound.Limb.Exists() ? wound.Limb.GetCreature() : null;
                 if (now >= wound.Until || !wound.On.Exists() || creature == null || !creature.IsLiving())
                 {
                     Wounds.RemoveAt(i);
                     continue;
                 }
-                if (now < wound.Next)
-                    continue;
                 wound.Next = now + WetEvery * UnityEngine.Random.Range(0.8f, 1.2f);
                 var module = Bruises.PaintModule(wound.Limb);
                 if (module != null)
@@ -183,12 +232,13 @@ namespace BunchAStuff
 
         private static void Stamp(VoxelMeshPaintModule module, Vector3 at, Vector3 normal, float radius, float opacity, float rotation)
         {
+            bool game = Usable(_bloodShape);
             Ours = true;
             try
             {
-                module.TryStamp(at, normal, _bloodShape ?? FallbackShape(), radius, opacity, PaintMode.Full, rotation,
-                    _bloodShape != null ? _bloodTint : new Il2CppSystem.Nullable<Color>(new Color(0.45f, 0.03f, 0.03f)),
-                    _bloodSpacing, _bloodPixelation);
+                module.TryStamp(at, normal, game ? _bloodShape : FallbackShape(), radius, opacity, PaintMode.Full, rotation,
+                    game ? _bloodTint : new Il2CppSystem.Nullable<Color>(new Color(0.45f, 0.03f, 0.03f)),
+                    game ? _bloodSpacing : 0f, game ? _bloodPixelation : 0f);
             }
             catch (Exception e)
             {
