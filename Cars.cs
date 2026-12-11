@@ -74,7 +74,7 @@ namespace BunchAStuff
             Boxes = new[]
             {
                 (new Vector3(0f, 0.82f, 1.02f), new Vector3(2f, 1f, 3.32f)),        // cab and hood, lower part
-                (new Vector3(0f, 1.6f, 0.18f), new Vector3(1.84f, 0.56f, 1.48f)),   // cab roof
+                (new Vector3(0f, 1.6f, 0.14f), new Vector3(1.84f, 0.56f, 1.58f)),   // cab roof, back wall to windscreen
                 (new Vector3(0f, 0.5f, -1.66f), new Vector3(2f, 0.36f, 1.96f)),     // bed floor
                 (new Vector3(-0.95f, 0.92f, -1.66f), new Vector3(0.1f, 0.48f, 1.96f)), // bed sides
                 (new Vector3(0.95f, 0.92f, -1.66f), new Vector3(0.1f, 0.48f, 1.96f)),
@@ -653,6 +653,72 @@ namespace BunchAStuff
             {
                 FruktLog.Warning("Cars: couldn't take over the movement keys: " + e.Message);
             }
+            try
+            {
+                var router = typeof(Il2CppVFX.Blood.BloodContactRouter);
+                harmony.Patch(HarmonyLib.AccessTools.Method(router, nameof(Il2CppVFX.Blood.BloodContactRouter.Draw), new[] { typeof(ParticleCollisionEvent) }),
+                    prefix: new HarmonyLib.HarmonyMethod(typeof(Cars), nameof(DropOnVehicle)));
+                harmony.Patch(HarmonyLib.AccessTools.Method(router, nameof(Il2CppVFX.Blood.BloodContactRouter.Draw), new[] { typeof(Vector3), typeof(Vector3), typeof(Collider) }),
+                    prefix: new HarmonyLib.HarmonyMethod(typeof(Cars), nameof(BloodOnVehicle)));
+            }
+            catch (Exception e)
+            {
+                FruktLog.Warning("Cars: blood on vehicles will stay where it landed: " + e.Message);
+            }
+        }
+
+        private static Il2CppVFX.Blood.PropDecalDrawer _propDecals;
+
+        // Blood that lands on a vehicle would go to the world's decals, which never move: drive off and it hangs in
+        // the air where the vehicle was. It goes to a decal pool that rides on the vehicle instead, the one the game
+        // gives its own moving props.
+        // A drop of blood landing (a particle hitting something).
+        private static bool DropOnVehicle(Il2CppVFX.Blood.BloodContactRouter __instance, ParticleCollisionEvent __0, ref Il2CppVFX.Blood.BloodDrawResult __result)
+        {
+            if (All.Count == 0)
+                return true;
+            try
+            {
+                return !TryBloodOnVehicle(__instance, __0.intersection, __0.normal, __0.colliderComponent?.TryCast<Collider>(), ref __result);
+            }
+            catch (Exception e)
+            {
+                FruktLog.Debug("Blood on a vehicle failed: " + e.Message);
+                return true;
+            }
+        }
+
+        // Blood put somewhere directly (a wound's spray, a mod).
+        private static bool BloodOnVehicle(Il2CppVFX.Blood.BloodContactRouter __instance, Vector3 __0, Vector3 __1, Collider __2, ref Il2CppVFX.Blood.BloodDrawResult __result)
+        {
+            if (All.Count == 0)
+                return true;
+            try
+            {
+                return !TryBloodOnVehicle(__instance, __0, __1, __2, ref __result);
+            }
+            catch (Exception e)
+            {
+                FruktLog.Debug("Blood on a vehicle failed: " + e.Message);
+                return true;
+            }
+        }
+
+        private static bool TryBloodOnVehicle(Il2CppVFX.Blood.BloodContactRouter router, Vector3 point, Vector3 normal, Collider collider,
+            ref Il2CppVFX.Blood.BloodDrawResult result)
+        {
+            var rigidbody = collider != null ? collider.attachedRigidbody : null;
+            if (rigidbody == null)
+                return false;
+            var car = All.Find(c => c.Root.Exists() && c.Body.Pointer == rigidbody.Pointer);
+            if (car == null)
+                return false;
+            _propDecals ??= router.m_props?.TryCast<Il2CppVFX.Blood.PropDecalDrawer>();
+            var pool = _propDecals?.GetOrCreatePool(car.Root.transform, car.Body);
+            if (pool == null)
+                return false;
+            result = pool.TryDrawDecal(point, normal);
+            return true;
         }
 
         private static void NoWalking(ref Vector2 __result)
@@ -672,6 +738,7 @@ namespace BunchAStuff
             if (_driving != null)
                 GetOut();
             All.Clear();
+            _propDecals = null;          // the map's blood router goes with the map
         }
 
         // ------------------------------------------------------------ the model

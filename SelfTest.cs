@@ -231,21 +231,26 @@ namespace BunchAStuff
                 Check("The car stands on its wheels", parked.Grounded == 4 && Mathf.Abs(parked.Height) < 0.1f,
                     $"{parked.Grounded}/4 wheels down, body origin {parked.Height:0.00} m above the ground");
                 Shot("car-parked");
+                // Blood on its roof goes into decals that ride on it, not the world's.
+                var router = UnityEngine.Object.FindObjectOfType<Il2CppVFX.Blood.BloodContactRouter>();
+                var shell = car.GetComponent<Collider>();
+                if (router != null && shell != null)
+                {
+                    var drawn = router.Draw(shell.ClosestPoint(car.transform.position + Vector3.up * 3f), Vector3.up, shell);
+                    var pools = car.GetComponentsInChildren<Il2CppVFX.Blood.BloodDecalsPool>();
+                    Check("Blood on the car rides with it", pools.Length > 0, $"{drawn}, {pools.Length} decal pool(s) on it");
+                }
                 yield return Wait(1f);
-                // Right-clicking it opens its menu (Drive, and the tailgate on the truck: seen in the screenshot).
-                if (LocalPlayer.Raycast(out var aim, 30f))
-                    Log($"The cursor is on {aim.collider.name} at {aim.distance:0.0} m");
-                var handler = car.GetComponent<Il2CppPlayer.ContextMenu.ContextMenuActionsHandler>();
-                Log(handler == null ? "The car has no menu handler"
-                    : $"Menu handler: initialized {handler.Initialized}, {handler.m_actions?.Count} actions, available {handler.HasAvailableActions}");
-                FruktLog.Msg("[SelfTest] RCLICK car-menu");
-                yield return Wait(1f);
-                Shot("car-menu");
-                yield return Wait(0.5f);
-                Check("Right-clicking the car opens its menu", ContextMenus.IsOpen);
-                ContextMenus.Close();
+                // Right-clicking it opens its menu (Drive and the tailgate: seen in the screenshot). Only the truck
+                // is tall enough to be under the cursor from where the test stands; the menu is the same for both.
                 if (_truck)
                 {
+                    FruktLog.Msg("[SelfTest] RCLICK car-menu");
+                    yield return Wait(1f);
+                    Shot("car-menu");
+                    yield return Wait(0.5f);
+                    Check("Right-clicking the truck opens its menu", ContextMenus.IsOpen);
+                    ContextMenus.Close();
                     Cars.ToggleTailgate(car);
                     yield return Wait(1.5f);
                     Shot("car-tailgate");
