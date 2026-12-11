@@ -379,6 +379,12 @@ namespace BunchAStuff
                 }
                 foreach (var b in group)
                     Stamp(b, module);
+                // Taking the bruises off took the game's own marks there with them: they go back on top.
+                foreach (var b in group)
+                {
+                    if (b.On.Exists())
+                        KeptPaint.Restore(module, b.On.TransformPoint(b.Local), b.Radius * 2.1f);
+                }
             }
             catch (Exception e)
             {
@@ -464,6 +470,7 @@ namespace BunchAStuff
                 Gore.Ours = true;
                 module.TryErase(bruise.On.TransformPoint(bruise.Local), bruise.On.TransformDirection(bruise.LocalNormal), ShapeTextures()[0],
                     bruise.Radius * 2.1f, 1f, PaintMode.Surface);
+                KeptPaint.Restore(module, bruise.On.TransformPoint(bruise.Local), bruise.Radius * 2.1f);
                 Gore.Ours = false;
                 foreach (var other in Overlapping(bruise))
                 {

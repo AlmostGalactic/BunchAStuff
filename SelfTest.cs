@@ -312,6 +312,27 @@ namespace BunchAStuff
                     yield return step;
                 Hang(person, 1.4f);
                 var chest = person.GetLimb(HumanoidNodeTagValue.Spine);
+                yield return Wait(3f);
+
+                // A mark the game painted (bright green here, to be seen) under a new bruise survives the bruise
+                // being repainted. (Paint on someone in their first moments after spawning doesn't stay.)
+                var skin = Bruises.PaintModule(chest);
+                var markAt = chest.GetPosition() - LocalPlayer.Forward * 0.13f + Vector3.up * 0.1f;
+                var dot = new Texture2D(8, 8);
+                for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 8; x++)
+                    dot.SetPixel(x, y, Color.white);
+                dot.Apply();
+                skin?.TryStamp(markAt, -LocalPlayer.Forward, dot, 0.04f, 1f, Il2CppVoxelMeshGeneration.Painting.PaintMode.Surface, 0f,
+                    new Il2CppSystem.Nullable<Color>(Color.green), 0f, 0f);
+                int restoredBefore = KeptPaint.Restored;
+                Bruises.Add(chest, markAt, -LocalPlayer.Forward, 1f);
+                yield return Wait(2.5f);
+                Shot("bruise-over-mark");
+                Check("A bruise puts back the game's marks it covers", KeptPaint.Restored > restoredBefore,
+                    $"{KeptPaint.Count} marks kept, {KeptPaint.Restored - restoredBefore} put back");
+                yield return Wait(1f);
+
                 for (int i = 1; i <= 6; i++)
                 {
                     // Two spots side by side, close enough for their bruises to overlap.

@@ -28,6 +28,7 @@ namespace BunchAStuff
             Injuries.CreateMenu();
             Clothes.Create();
             Gore.Create();
+            KeptPaint.Create();
             Cars.Create();
             Page.Create();
             GameEvents.SandboxReady += _ => Reset();
@@ -61,6 +62,7 @@ namespace BunchAStuff
             Fights.Reset();
             Syringes.Reset();
             Bruises.Reset();
+            KeptPaint.Reset();
             Injuries.Reset();
             Clothes.Reset();
             Cars.Reset();
