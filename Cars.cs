@@ -118,6 +118,9 @@ namespace BunchAStuff
             internal Transform Gate;                           // the tailgate's hinge, for vehicles with one
             internal bool GateOpen;
             internal bool AutoDrive;                           // driving itself, nobody at the wheel
+            internal float Slide;                              // how fast the sliding tyres slide, m/s
+            internal float Throttle;                           // the pedal this physics step, -1 to 1
+            internal CarSounds.Voice Sound;
             internal float GateAngle;
             internal int GroundedCount => Grounded.Count(g => g);
         }
@@ -257,9 +260,11 @@ namespace BunchAStuff
                     Flip(_driving);
                 if (Time.unscaledTime >= _nextLog)
                 {
-                    _nextLog = Time.unscaledTime + 3f;
+                    _nextLog = Time.unscaledTime + 1f;
                     FruktLog.Debug($"Car: {_driving.Body.velocity.magnitude * 3.6f:0} km/h, {_driving.GroundedCount}/4 wheels down, springs "
-                                   + string.Join(" ", _driving.Length.Select(l => l.ToString("0.00"))) + $", at {_driving.Root.transform.position}");
+                                   + string.Join(" ", _driving.Length.Select(l => l.ToString("0.00"))) + $", at {_driving.Root.transform.position}, "
+                                   + $"throttle {_throttle:0.0} steer {_steerInput:0.00} handbrake {_handbrake}, "
+                                   + _driving.Sound?.Describe());
                 }
             }
 
@@ -267,6 +272,9 @@ namespace BunchAStuff
             {
                 PlaceWheelModels(car);
                 SwingTailgate(car);
+                car.Sound ??= new CarSounds.Voice(car.Kind.Body, car.Root.transform, car.Kind.WheelRadius);
+                float forward = Vector3.Dot(car.Body.velocity, car.Root.transform.forward);
+                car.Sound.Update(car == _driving || car.AutoDrive, forward, car.Throttle, car.GroundedCount, car.Slide, Time.deltaTime);
             }
         }
 
@@ -299,7 +307,8 @@ namespace BunchAStuff
                 if (!car.Root.Exists() || car.Body.isKinematic)
                     continue;
                 bool mine = car == _driving;
-                Drive(car, mine ? _throttle : car.AutoDrive ? 1f : 0f, mine ? _steerInput : 0f, mine && _handbrake, parked: !mine && !car.AutoDrive);
+                car.Throttle = mine ? _throttle : car.AutoDrive ? 1f : 0f;
+                Drive(car, car.Throttle, mine ? _steerInput : 0f, mine && _handbrake, parked: !mine && !car.AutoDrive);
                 HurtWhatItHits(car);
             }
         }
@@ -345,6 +354,7 @@ namespace BunchAStuff
                     drive = -kind.DriveForce * 0.6f * Mathf.Clamp01(1f + speed / ReverseSpeed);
             }
 
+            float slide = 0f;
             for (int i = 0; i < 4; i++)
             {
                 bool front = i < 2;
@@ -395,7 +405,11 @@ namespace BunchAStuff
                 float side = -across * share * 0.8f;
                 var force = wheelForward * push + wheelRight * side;
                 if (force.magnitude > grip)
+                {
                     force = force.normalized * grip;
+                    // Past its grip the tyre slides: how fast, for the squeal.
+                    slide = Mathf.Max(slide, Mathf.Abs(across) + (locked || brake > 0f ? Mathf.Abs(along) * 0.5f : 0f));
+                }
                 body.AddForceAtPosition(force, hit.point);
                 if (pushUnder)
                     under.AddForceAtPosition(-force, hit.point);
@@ -403,6 +417,8 @@ namespace BunchAStuff
                 if (!locked)
                     car.Spin[i] += along / radius * Mathf.Rad2Deg * dt;
             }
+
+            car.Slide = slide;
 
             // Anti-roll bars: the outside spring of a corner takes some of the inside one's load, so it leans
             // rather than tipping.

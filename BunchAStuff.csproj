@@ -30,6 +30,7 @@
   <ItemGroup>
     <!-- MagicaVoxel models, built into the mod. -->
     <EmbeddedResource Include="Models\*.vox" LogicalName="BunchAStuff.Models.%(Filename).vox" />
+    <EmbeddedResource Include="Sounds\*.wav" LogicalName="BunchAStuff.Sounds.%(Filename).wav" />
   </ItemGroup>
 
   <Target Name="CheckFruktGameDir" BeforeTargets="ResolveAssemblyReferences">
