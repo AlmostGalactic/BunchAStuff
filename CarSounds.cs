@@ -234,9 +234,10 @@ namespace BunchAStuff
                 Set(_road, Mathf.Clamp01(s / 28f) * 0.32f * onRoad, 0.75f + 0.5f * Mathf.Clamp01(s / 40f));
                 float windLevel = Mathf.Clamp01((s - 6f) / 40f);
                 Set(_wind, windLevel * windLevel * 0.45f, 0.85f + 0.35f * Mathf.Clamp01(s / 50f));
-                float squealTarget = onRoad > 0f ? Mathf.Clamp01((slide - 1.2f) / 5f) : 0f;
-                _squealLevel = Mathf.Lerp(_squealLevel, squealTarget, 1f - Mathf.Exp(-(squealTarget > _squealLevel ? 14f : 6f) * dt));
-                Set(_squeal, _squealLevel * 0.55f, 0.9f + 0.18f * _squealLevel + 0.002f * s);
+                // Only a real slide is heard: a tyre just past its grip in a corner barely makes a sound.
+                float squealTarget = onRoad > 0f ? Mathf.Clamp01((slide - 2.5f) / 7f) : 0f;
+                _squealLevel = Mathf.Lerp(_squealLevel, squealTarget, 1f - Mathf.Exp(-(squealTarget > _squealLevel ? 10f : 6f) * dt));
+                Set(_squeal, _squealLevel * 0.42f, 0.95f + 0.08f * _squealLevel);
             }
 
             internal string Describe()
