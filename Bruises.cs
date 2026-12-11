@@ -93,6 +93,11 @@ namespace BunchAStuff
         /// <summary>Bruises on one limb (for the self-test).</summary>
         internal static int On(AbstractLimb limb) => limb == null ? 0 : All.Count(b => b.Limb.Pointer == limb.Pointer);
 
+        /// <summary>Whether anyone has a bruise at a point, and how far the nearest is (for the self-test).</summary>
+        internal static float Nearest(Vector3 point)
+            => All.Where(b => b.On.Exists()).Select(b => Vector3.Distance(b.On.TransformPoint(b.Local), point) - b.Radius * 1.4f)
+                .DefaultIfEmpty(float.MaxValue).Min();
+
         /// <summary>Whether a limb has a bruise at a point (for the self-test).</summary>
         internal static bool At(AbstractLimb limb, Vector3 point)
             => All.Any(b => b.Limb.Pointer == limb.Pointer && b.On.Exists() && Vector3.Distance(b.On.TransformPoint(b.Local), point) <= b.Radius * 1.4f);
@@ -108,6 +113,10 @@ namespace BunchAStuff
             Injuries.Hit(limb, point, -normal, Mathf.Clamp01(force));
             Add(limb, point, normal, force, seconds, 0f);
         }
+
+        /// <summary>The bruise alone, for the skin round a wound that's already done its own harm underneath.</summary>
+        internal static void AddSkinOnly(AbstractLimb limb, Vector3 point, Vector3 normal, float force)
+            => Add(limb, point, normal, force, -1f, 0f);
 
         /// <summary>
         /// A bruise over bleeding underneath: it spreads out over the next minutes, goes nearly black in the middle,

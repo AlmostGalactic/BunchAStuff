@@ -610,6 +610,14 @@ namespace BunchAStuff
         private static Car Find(GameObject copy)
             => copy == null ? null : All.Find(c => c.Root.Exists() && c.Root.Pointer == copy.Pointer);
 
+        /// <summary>Sends a placed car off on its own, as the right-click Drive does (for the self-test).</summary>
+        internal static void DriveOff(GameObject copy)
+        {
+            var car = Find(copy);
+            if (car != null)
+                car.AutoDrive = true;
+        }
+
         private static void GetOut()
         {
             var car = _driving;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using FruktSharedLibrary.Core;
 using FruktSharedLibrary.Entities;
 using FruktSharedLibrary.Interop;
+using FruktSharedLibrary.Utilities;
 using Il2CppLVA.Limbs;
 using Il2CppVoxelMeshGeneration.Painting;
 using UnityEngine;
@@ -56,6 +57,8 @@ namespace BunchAStuff
                 var original = HarmonyLib.AccessTools.Method(typeof(VoxelMeshPaintModule), nameof(VoxelMeshPaintModule.TryStamp));
                 harmony.Patch(original, prefix: new HarmonyLib.HarmonyMethod(typeof(Gore), nameof(Stamping)),
                     postfix: new HarmonyLib.HarmonyMethod(typeof(Gore), nameof(Stamped)));
+                harmony.Patch(HarmonyLib.AccessTools.Method(typeof(Il2CppSpawnables.Wounds.BodyWoundWalker), "Walk"),
+                    postfix: new HarmonyLib.HarmonyMethod(typeof(Gore), nameof(BulletWentIn)));
             }
             catch (Exception e)
             {
@@ -139,10 +142,12 @@ namespace BunchAStuff
         private static void FleshLost(FleshLoss loss)
         {
             _losses++;
-            if (!Settings.BloodInside || loss.Count == 0 || !loss.Limb.Exists())
+            if (loss.Count == 0 || !loss.Limb.Exists())
                 return;
             var creature = loss.Limb.GetCreature();
             if (creature == null || !creature.IsHuman())
+                return;
+            if (!Settings.BloodInside)
                 return;
             // Group the lost voxels into wound-sized cells, one stamp each.
             Groups.Clear();
@@ -166,6 +171,35 @@ namespace BunchAStuff
                 Coat(at, normal, radius, 0.95f);
                 if (group.Count >= OpenWound)
                     Remember(loss.Limb, at, normal, radius);
+            }
+        }
+
+        // A bullet going into someone bruises the skin round the hole: a real bruise, kept and repainted like any
+        // other, so it heals through its colours and nothing painted over it later hides it for good.
+        private static void BulletWentIn(Vector3 entryPoint, Vector3 entryNormal)
+        {
+            try
+            {
+                if (!Settings.Bruising)
+                    return;
+                AbstractLimb limb = null;
+                float nearest = float.MaxValue;
+                foreach (var collider in Physics.OverlapSphere(entryPoint, 0.04f, Layers.Puppet, QueryTriggerInteraction.Ignore))
+                {
+                    var found = Creatures.LimbFromCollider(collider);
+                    float d = Vector3.Distance(collider.ClosestPoint(entryPoint), entryPoint);
+                    if (found != null && d < nearest)
+                    {
+                        nearest = d;
+                        limb = found;
+                    }
+                }
+                if (limb != null)
+                    Bruises.AddSkinOnly(limb, entryPoint, entryNormal, 0.55f);
+            }
+            catch (Exception e)
+            {
+                FruktLog.Debug("Bruising round a bullet hole failed: " + e.Message);
             }
         }
 

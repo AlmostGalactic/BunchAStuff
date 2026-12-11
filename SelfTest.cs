@@ -314,23 +314,20 @@ namespace BunchAStuff
                     yield return step;
                 yield return Wait(3f);
                 var chest = bob.GetLimb(HumanoidNodeTagValue.Spine);
-                var head = bob.GetLimb(HumanoidNodeTagValue.Head);
-                Log($"Before: living {bob.IsLiving()}, {Bruises.Count} bruises");
-                Bullets.Launch(LocalPlayer.CameraPosition, (chest.GetPosition() + Vector3.up * 0.1f - LocalPlayer.CameraPosition).normalized);
-                yield return Wait(2f);
-                Shot("runover-shot-before");
-                Log($"Shot: living {bob.IsLiving()}, {Bruises.Count} bruises, {KeptPaint.Count} marks kept, " +
-                    $"{KeptPaint.On(Bruises.PaintModule(chest))} on the chest's skin");
-                // The truck's bumper across the chest, where the bullet went in.
-                int restored = KeptPaint.Restored;
                 var aim = (chest.GetPosition() + Vector3.up * 0.1f - LocalPlayer.CameraPosition).normalized;
-                var bumper = Physics.Raycast(LocalPlayer.CameraPosition, aim, out var entry, 5f, Layers.Puppet) ? entry.point
-                    : chest.GetPosition() - LocalPlayer.Forward * 0.13f + Vector3.up * 0.1f;
-                Cars.Struck(chest, bob, chest.GetRigidbody().GetComponentInChildren<Collider>(), bumper, LocalPlayer.Forward, 10.5f, false);
-                yield return Wait(2.5f);
+                Physics.Raycast(LocalPlayer.CameraPosition, aim, out var entry, 5f, Layers.Puppet);
+                Bullets.Launch(LocalPlayer.CameraPosition, aim);
+                yield return Wait(2f);
+                Shot("runover-shot");
+                float off = Bruises.Nearest(entry.point);
+                Log($"Bullet went in at {entry.point} on {entry.collider?.name}");
+                Check("A gunshot bruises the skin round the hole", off <= 0f, $"{Bruises.Count} bruises, nearest edge {off:0.000} m from the hole");
+
+                // The truck's bumper right across the wound.
+                Cars.Struck(chest, bob, chest.GetRigidbody().GetComponentInChildren<Collider>(), entry.point, LocalPlayer.Forward, 10.5f, false);
+                yield return Wait(3f);
                 Shot("runover-hit");
-                Check("Blood in a gunshot wound stays when a truck bruises around it", KeptPaint.Restored > restored,
-                    $"{KeptPaint.Restored - restored} marks put back, {Bruises.Count} bruises");
+                Check("The gunshot bruise is still there after a truck hits it", Bruises.Nearest(entry.point) <= 0f, $"{Bruises.Count} bruises");
                 yield break;
             }
             if (_bruiseOnly)
