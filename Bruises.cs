@@ -93,6 +93,10 @@ namespace BunchAStuff
         /// <summary>Bruises on one limb (for the self-test).</summary>
         internal static int On(AbstractLimb limb) => limb == null ? 0 : All.Count(b => b.Limb.Pointer == limb.Pointer);
 
+        /// <summary>Whether a limb has a bruise at a point (for the self-test).</summary>
+        internal static bool At(AbstractLimb limb, Vector3 point)
+            => All.Any(b => b.Limb.Pointer == limb.Pointer && b.On.Exists() && Vector3.Distance(b.On.TransformPoint(b.Local), point) <= b.Radius * 1.4f);
+
         /// <summary>
         /// Bruises a limb at a point. <paramref name="force"/> from 0 to 1 sets how big and dark it is. A new knock
         /// on an old bruise makes that one worse rather than starting another. <paramref name="seconds"/> is how long
@@ -159,8 +163,15 @@ namespace BunchAStuff
                 old.NextPaint = 0f;
                 return;
             }
-            if (All.Count(b => b.Limb.Pointer == limb.Pointer) >= MostPerLimb)
-                return;
+            // A limb that's full (a car, a long fight) makes room: the bruise furthest through healing goes, so a new
+            // knock always shows.
+            var onLimb = All.Where(b => b.Limb.Pointer == limb.Pointer).ToList();
+            if (onLimb.Count >= MostPerLimb)
+            {
+                var faintest = onLimb.OrderByDescending(b => b.Age / b.Life).First();
+                All.Remove(faintest);
+                Erase(faintest);
+            }
             if (All.Count >= MostInAll)
             {
                 Erase(All[0]);

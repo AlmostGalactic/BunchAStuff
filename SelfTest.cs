@@ -343,6 +343,19 @@ namespace BunchAStuff
                     Shot("bruise-hit-" + i);
                     yield return Wait(1f);
                 }
+
+                // A chest covered in bruises (a car does this) still takes a new one.
+                var t = chest.GetMovingTransform();
+                for (int i = 0; i < 8; i++)
+                {
+                    var face = i < 4 ? t.forward : -t.forward;
+                    Bruises.Add(chest, chest.GetPosition() + face * 0.13f + t.right * (i % 2 == 0 ? 0.13f : -0.13f) + t.up * (i % 4 < 2 ? 0.13f : -0.13f),
+                        face, 0.4f);
+                }
+                int full = Bruises.On(chest);
+                var fresh = chest.GetPosition() - t.forward * 0.13f;
+                Bruises.Add(chest, fresh, -t.forward, 0.4f);
+                Check("A limb full of bruises still takes a new one", Bruises.At(chest, fresh), $"{full} on the chest before, {Bruises.On(chest)} after");
                 yield break;
             }
             if (_content)
