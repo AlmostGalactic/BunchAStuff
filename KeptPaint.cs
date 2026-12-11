@@ -21,7 +21,15 @@ namespace BunchAStuff
             internal Texture2D Shape;
             internal float Radius, Opacity, Rotation, Spacing, Pixelation;
             internal Il2CppSystem.Nullable<Color> Tint;
+            internal PaintMode Mode;
         }
+
+        /// <summary>
+        /// Set while bruises paint or take themselves off: that paint isn't kept (bruises repaint themselves), and
+        /// their wiping doesn't count as the game taking paint off. Everything else, the game's blood and the mod's
+        /// own blood in wounds, is kept.
+        /// </summary>
+        internal static bool Bruising;
 
         private sealed class Skin
         {
@@ -36,6 +44,10 @@ namespace BunchAStuff
         private static readonly Dictionary<IntPtr, Skin> Skins = new();
         internal static int Count { get; private set; }
         internal static int Restored { get; private set; }
+
+        /// <summary>Marks kept on one body part's paint (for the self-test).</summary>
+        internal static int On(VoxelMeshPaintModule module)
+            => module != null && Skins.TryGetValue(module.Pointer, out var skin) ? skin.Stamps.Count : 0;
 
         internal static void Create()
         {
@@ -80,9 +92,10 @@ namespace BunchAStuff
         }
 
         private static void Stamped(VoxelMeshPaintModule __instance, Vector3 worldPosition, Vector3 worldNormal, Texture2D coloredShape,
-            float radius, float opacity, float rotationDegrees, Il2CppSystem.Nullable<Color> tint, float minAnchorSpacing, float pixelation)
+            float radius, float opacity, PaintMode mode, float rotationDegrees, Il2CppSystem.Nullable<Color> tint, float minAnchorSpacing,
+            float pixelation)
         {
-            if (Gore.Ours || __instance == null || coloredShape == null || radius <= 0f || opacity <= 0f)
+            if (Bruising || __instance == null || coloredShape == null || radius <= 0f || opacity <= 0f)
                 return;
             try
             {
@@ -92,7 +105,7 @@ namespace BunchAStuff
                 {
                     Local = t.InverseTransformPoint(worldPosition), LocalNormal = t.InverseTransformDirection(worldNormal),
                     Shape = coloredShape, Radius = radius, Opacity = opacity, Rotation = rotationDegrees, Tint = tint,
-                    Spacing = minAnchorSpacing, Pixelation = pixelation,
+                    Spacing = minAnchorSpacing, Pixelation = pixelation, Mode = mode,
                 });
                 Count++;
                 if (skin.Stamps.Count > MostPerSkin)
@@ -112,15 +125,16 @@ namespace BunchAStuff
         {
             Vector3 worldPosition = __0;
             float radius = __3;
-            if (Gore.Ours || __instance == null)
+            if (Bruising || __instance == null)
                 return;
             try
             {
                 var skin = SkinOf(__instance, false);
                 if (skin == null)
                     return;
-                var at = __instance.transform.InverseTransformPoint(worldPosition);
-                Count -= skin.Stamps.RemoveAll(s => Vector3.Distance(s.Local, at) < radius + s.Radius * 0.5f);
+                // Compared in the world: a body part's own space can be scaled.
+                var t = __instance.transform;
+                Count -= skin.Stamps.RemoveAll(s => Vector3.Distance(t.TransformPoint(s.Local), worldPosition) < radius + s.Radius * 0.5f);
             }
             catch (Exception e)
             {
@@ -138,7 +152,7 @@ namespace BunchAStuff
 
         /// <summary>
         /// Paints back the game's own marks that reach into a patch of skin that was just cleared (world space).
-        /// Call with <see cref="Gore.Ours"/> set, so it isn't remembered twice.
+        /// Call with <see cref="Bruising"/> and <see cref="Gore.Ours"/> set, so it isn't remembered twice or changed.
         /// </summary>
         internal static void Restore(VoxelMeshPaintModule module, Vector3 worldCentre, float radius)
         {
@@ -146,13 +160,13 @@ namespace BunchAStuff
             if (skin == null)
                 return;
             var t = module.transform;
-            var at = t.InverseTransformPoint(worldCentre);
             foreach (var s in skin.Stamps)
             {
-                if (Vector3.Distance(s.Local, at) > radius + s.Radius || !s.Shape.Exists())
+                var at = t.TransformPoint(s.Local);
+                if (Vector3.Distance(at, worldCentre) > radius + s.Radius || !s.Shape.Exists())
                     continue;
-                module.TryStamp(t.TransformPoint(s.Local), t.TransformDirection(s.LocalNormal), s.Shape, s.Radius, s.Opacity,
-                    PaintMode.Surface, s.Rotation, s.Tint, s.Spacing, s.Pixelation);
+                module.TryStamp(at, t.TransformDirection(s.LocalNormal), s.Shape, s.Radius, s.Opacity,
+                    s.Mode, s.Rotation, s.Tint, s.Spacing, s.Pixelation);
                 Restored++;
             }
         }

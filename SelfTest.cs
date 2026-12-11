@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using FruktSharedLibrary.Combat;
 using FruktSharedLibrary.Core;
 using FruktSharedLibrary.Entities;
 using FruktSharedLibrary.Gameplay;
@@ -32,7 +33,7 @@ namespace BunchAStuff
         private static readonly List<string> Report = new();
         private static readonly List<GameObject> Spawned = new();
         private static int _passed, _failed;
-        private static bool _quit, _started, _clothesOnly, _demo, _duelOnly, _insideOnly, _content, _meleeOnly, _bruiseOnly, _thumb, _xmas, _blood, _gore, _car, _truck;
+        private static bool _quit, _started, _clothesOnly, _demo, _duelOnly, _insideOnly, _content, _meleeOnly, _bruiseOnly, _thumb, _xmas, _blood, _gore, _car, _truck, _runOver;
         private static string FlagPath => Path.Combine(MelonEnvironment.UserDataDirectory, "BunchAStuff.selftest");
         private static string LogPath => Path.Combine(MelonEnvironment.UserDataDirectory, "BunchAStuff.selftest.log");
 
@@ -46,6 +47,7 @@ namespace BunchAStuff
             _insideOnly = flag.IndexOf("inside", StringComparison.OrdinalIgnoreCase) >= 0;
             _meleeOnly = flag.IndexOf("melee", StringComparison.OrdinalIgnoreCase) >= 0;
             _bruiseOnly = flag.IndexOf("bruise", StringComparison.OrdinalIgnoreCase) >= 0;
+            _runOver = flag.IndexOf("runover", StringComparison.OrdinalIgnoreCase) >= 0;
             _thumb = flag.IndexOf("thumb", StringComparison.OrdinalIgnoreCase) >= 0;
             _xmas = flag.IndexOf("xmas", StringComparison.OrdinalIgnoreCase) >= 0;
             _blood = flag.IndexOf("blood", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -301,6 +303,34 @@ namespace BunchAStuff
                     yield return Wait(2f);
                 }
                 Log("XMAS done");
+                yield break;
+            }
+            if (_runOver)
+            {
+                // Shot, hit by a truck at 38 km/h, then shot again once they've come round.
+                Creatures.DeleteAll();
+                AbstractCreature bob = null;
+                foreach (var step in SpawnHuman(LocalPlayer.GetPointInFront(1.8f), c => bob = c))
+                    yield return step;
+                yield return Wait(3f);
+                var chest = bob.GetLimb(HumanoidNodeTagValue.Spine);
+                var head = bob.GetLimb(HumanoidNodeTagValue.Head);
+                Log($"Before: living {bob.IsLiving()}, {Bruises.Count} bruises");
+                Bullets.Launch(LocalPlayer.CameraPosition, (chest.GetPosition() + Vector3.up * 0.1f - LocalPlayer.CameraPosition).normalized);
+                yield return Wait(2f);
+                Shot("runover-shot-before");
+                Log($"Shot: living {bob.IsLiving()}, {Bruises.Count} bruises, {KeptPaint.Count} marks kept, " +
+                    $"{KeptPaint.On(Bruises.PaintModule(chest))} on the chest's skin");
+                // The truck's bumper across the chest, where the bullet went in.
+                int restored = KeptPaint.Restored;
+                var aim = (chest.GetPosition() + Vector3.up * 0.1f - LocalPlayer.CameraPosition).normalized;
+                var bumper = Physics.Raycast(LocalPlayer.CameraPosition, aim, out var entry, 5f, Layers.Puppet) ? entry.point
+                    : chest.GetPosition() - LocalPlayer.Forward * 0.13f + Vector3.up * 0.1f;
+                Cars.Struck(chest, bob, chest.GetRigidbody().GetComponentInChildren<Collider>(), bumper, LocalPlayer.Forward, 10.5f, false);
+                yield return Wait(2.5f);
+                Shot("runover-hit");
+                Check("Blood in a gunshot wound stays when a truck bruises around it", KeptPaint.Restored > restored,
+                    $"{KeptPaint.Restored - restored} marks put back, {Bruises.Count} bruises");
                 yield break;
             }
             if (_bruiseOnly)

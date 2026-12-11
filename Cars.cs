@@ -546,7 +546,7 @@ namespace BunchAStuff
                 car.LastHurt.Clear();
         }
 
-        private static void Struck(AbstractLimb limb, AbstractCreature creature, Collider collider, Vector3 point, Vector3 direction,
+        internal static void Struck(AbstractLimb limb, AbstractCreature creature, Collider collider, Vector3 point, Vector3 direction,
             float speed, bool driving)
         {
             Bruises.Add(limb, point, -direction, Mathf.Clamp01(speed / 10f));

@@ -380,6 +380,7 @@ namespace BunchAStuff
             if (module == null)
                 return;
             Gore.Ours = true;
+            KeptPaint.Bruising = true;
             try
             {
                 foreach (var b in group)
@@ -404,6 +405,7 @@ namespace BunchAStuff
             finally
             {
                 Gore.Ours = false;
+                KeptPaint.Bruising = false;
             }
         }
 
@@ -479,10 +481,12 @@ namespace BunchAStuff
             try
             {
                 Gore.Ours = true;
+                KeptPaint.Bruising = true;
                 module.TryErase(bruise.On.TransformPoint(bruise.Local), bruise.On.TransformDirection(bruise.LocalNormal), ShapeTextures()[0],
                     bruise.Radius * 2.1f, 1f, PaintMode.Surface);
                 KeptPaint.Restore(module, bruise.On.TransformPoint(bruise.Local), bruise.Radius * 2.1f);
                 Gore.Ours = false;
+                KeptPaint.Bruising = false;
                 foreach (var other in Overlapping(bruise))
                 {
                     if (other != bruise)
@@ -493,6 +497,7 @@ namespace BunchAStuff
             {
                 FruktLog.Debug("Taking a bruise off failed: " + e.Message);
                 Gore.Ours = false;
+                KeptPaint.Bruising = false;
             }
         }
 
