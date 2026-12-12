@@ -101,29 +101,33 @@ namespace BunchAStuff
             Check("The game has focus for real input", Application.isFocused);
             if (_thumb)
             {
-                // A brawl of dressed people in front of the camera, a sledgehammer in hand: for the mod's picture.
+                // A Christmas brawl in front of the pickup truck: for the mod's picture.
                 Creatures.DeleteAll();
                 var right = Vector3.Cross(Vector3.up, LocalPlayer.Forward).normalized;
+                var level = Vector3.ProjectOnPlane(LocalPlayer.Forward, Vector3.up).normalized;
+                var truckAt = LocalPlayer.GetPointInFront(10f) + right * 1.4f;
+                if (Physics.Raycast(truckAt + Vector3.up * 5f, Vector3.down, out var ground, 20f, Layers.Environment, QueryTriggerInteraction.Ignore))
+                    truckAt = ground.point;
+                Cars.Place(truckAt + Vector3.up * 0.3f, Quaternion.LookRotation(Quaternion.Euler(0f, -60f, 0f) * level), true);
                 var crowd = new List<AbstractCreature>();
-                foreach (var (ahead, across) in new[] { (3.2f, -0.5f), (3.2f, 0.5f), (4.6f, -1.8f), (4.6f, -0.9f), (4.6f, 1.0f), (4.6f, 1.9f) })
+                foreach (var (ahead, across) in new[] { (4.2f, -0.5f), (4.2f, 0.5f), (5.6f, -2.2f), (5.6f, -1.3f), (5.6f, 1.3f), (5.6f, 2.2f) })
                 {
                     foreach (var step in SpawnHuman(LocalPlayer.GetPointInFront(ahead) + right * across, c => crowd.Add(c)))
                         yield return step;
                 }
-                foreach (var person in crowd)
-                    Clothes.Dress(person);
+                var outfits = new[] { "Santa", "Elf", "Christmas Jumper", "Reindeer", "Elf", "Santa" };
+                for (int i = 0; i < crowd.Count; i++)
+                    Clothes.Dress(crowd[i], Outfits.Named(outfits[i]));
                 for (float end = Now() + 15f; Clothes.Busy && Now() < end;)
                     yield return null;
-                var hammer = Melee.All.First(g => g.Name == "Sledgehammer");
-                int slot = Enumerable.Range(0, Toolbar.SlotCount).Where(n => Toolbar.CanChange(n) && Toolbar.IsEmpty(n)).DefaultIfEmpty(Toolbar.SlotCount - 1).First();
-                Toolbar.Put(hammer.Item, slot);
-                Toolbar.Select(slot);
+                foreach (var canvas in UnityEngine.Object.FindObjectsOfType<Canvas>())
+                    canvas.enabled = false;
                 Fights.EveryoneFights();
-                yield return Wait(4f);
-                for (int i = 1; i <= 12; i++)
+                yield return Wait(2.5f);
+                for (int i = 1; i <= 16; i++)
                 {
                     Shot("thumb-" + i);
-                    yield return Wait(1.5f);
+                    yield return Wait(0.8f);
                 }
                 yield break;
             }
