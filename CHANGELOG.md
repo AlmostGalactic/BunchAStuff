@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.2.0
+
+Requires FruktSharedLibrary 0.5.3 or newer.
+
+Vehicles (new Vehicles tab):
+
+- Car and pickup truck. Look at one and press F to drive it, or right-click it and pick Drive and it goes on its own.
+- Running people over bruises them, breaks bones or knocks them out, depending on how fast you hit them.
+- You can open the truck's tailgate and throw people in the back.
+- Blood stays on the car.
+- Engine sounds and gear shifts.
+
+Christmas clothes:
+
+- Santa, elf, reindeer and a Christmas jumper, on the right-click menu.
+- In December some spawned people wear them.
+
+Fights:
+
+- New animations. They keep their guard up, dodge, and flinch when hit.
+
+Blood:
+
+- Soaks into clothes and spreads out.
+- Gets inside wounds too.
+
+Bruises:
+
+- Better looking, and they change colour as they heal.
+- Gunshots leave a bruise around the hole.
+- Fixed bruises erasing blood, and people who'd taken a lot of hits not bruising anymore.
+
 ## 1.1.0
 
 Requires FruktSharedLibrary 0.4.2 or newer. That fixes the broken terminal and toolbar people got with only this mod

@@ -1,13 +1,13 @@
 # Bunch-A-Stuff!
 
-A bunch of stuff for FRUKT: six guns, fist fights, teams, syringes and bruises.
+A bunch of stuff for FRUKT: guns, melee, grenades, fist fights, teams, syringes, clothes, bruises and cars.
 
-Requires [FruktSharedLibrary](https://github.com/AlmostGalactic/FruktSharedLibrary) 0.4.2 or newer.
+Requires [FruktSharedLibrary](https://github.com/AlmostGalactic/FruktSharedLibrary) 0.5.3 or newer.
 
 ## Installing
 
 1. Install [MelonLoader](https://melonwiki.xyz/) 0.7 or newer for FRUKT.
-2. Put `FruktSharedLibrary.dll` (0.4.2 or newer) in `FRUKT/Mods`.
+2. Put `FruktSharedLibrary.dll` (0.5.3 or newer) in `FRUKT/Mods`.
 3. Put `BunchAStuff.dll` in `FRUKT/Mods`.
 
 ## Guns
@@ -72,6 +72,9 @@ Right-click anyone and pick **Clothes > Work clothes** for an office worker, bus
 officer, chef, footballer, farmer or prisoner, or **Clothes > Everyday clothes** to change them back. **Take them off**
 undresses them.
 
+**Clothes > Christmas clothes** has Santa, an elf, a reindeer and a Christmas jumper. In December some of the spawner's people
+come out in them.
+
 The clothes are part of the body: shots and cuts tear holes in them with bloody edges, a limb that comes off takes its
 sleeve or trouser leg with it, blood soaks into them, and a hat falls off a badly hurt head.
 
@@ -82,6 +85,15 @@ uneven blotches that starts red, darkens to deep purple, then slowly turns blue,
 the edges before the middle, and fades away. The colour changes gradually the whole time. A bruise takes 20 minutes
 to heal (you can set anything from 1 minute to 2 hours). Another knock on the same spot makes it darker and bigger.
 Only the living bruise, and a Health Syringe clears them.
+
+## Vehicles
+
+A car (1300 kg) and a pickup truck (2300 kg) under the **Vehicles** tab. Look at one and press **F** to get in: W and S
+drive and brake, A and D steer, Space is the handbrake, R flips it back over and F gets out. Right-click one and pick
+**Drive** to send it off on its own, **Stop** to park it. The truck's tailgate opens from the same menu.
+
+Hitting people is only the car's weight and speed. Depending on how hard, they get bruised, have bones broken or get
+knocked out. Blood stays on the car.
 
 ## Settings
 
